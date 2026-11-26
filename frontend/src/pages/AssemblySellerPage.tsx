@@ -258,6 +258,7 @@ function WbAssemblySellerPage() {
     title: string
     message: string
     wbSupplyId?: string
+    ordersCount?: number
     printWin: Window | null
     onConfirm: (shipping: DeliveryShippingParams, printWin: Window | null) => void
   } | null>(null)
@@ -1776,11 +1777,33 @@ function WbAssemblySellerPage() {
     }
   }
 
+  async function printCargoStickers(
+    stickers: Array<{ sticker_file?: string; trbx_id?: string }>,
+    printWin: Window | null,
+  ) {
+    const files = stickers
+      .map((item) => (item.sticker_file || '').trim())
+      .filter(Boolean)
+    if (files.length === 0) return
+    for (let index = 0; index < files.length; index += 1) {
+      setPrintHolderMessage(printWin, `Печать QR короба ${index + 1} из ${files.length}…`)
+      try {
+        const channel = await printSupplySticker(files[index], true, printWin)
+        if (channel === 'bridge') {
+          setBridgeOk(true)
+        }
+      } catch {
+        // продолжаем печать остальных коробов
+      }
+    }
+  }
+
   function openDeliveryModal(
     title: string,
     message: string,
     onRun: (shipping: DeliveryShippingParams, printWin: Window | null) => void,
     wbSupplyId?: string,
+    ordersCount?: number,
   ) {
     const printWin = openPrintHolder()
     if (!printWin) {
@@ -1795,6 +1818,7 @@ function WbAssemblySellerPage() {
       title,
       message,
       wbSupplyId,
+      ordersCount,
       printWin,
       onConfirm: (shipping) => {
         setDeliveryModal(null)
@@ -1832,6 +1856,7 @@ function WbAssemblySellerPage() {
       buildDeliveryConfirmMessage(order),
       (shipping, printWin) => void runSendToDelivery(order, shipping, printWin),
       findOrderWbSupplyId(order),
+      1,
     )
   }
 
@@ -1936,6 +1961,9 @@ function WbAssemblySellerPage() {
     setLoading(true)
     try {
       const result = await sendOrderToDelivery(id, order.id, shipping)
+      if (result.cargo_stickers?.length) {
+        await printCargoStickers(result.cargo_stickers, printWin)
+      }
       const scLabel = result.shipping_point_id
         ? `, СЦ #${result.shipping_point_id}`
         : `, СЦ #${shipping.shipping_point_id}`
@@ -2135,8 +2163,10 @@ function WbAssemblySellerPage() {
         setModal(null)
         openDeliveryModal(
           'Параметры отгрузки WB',
-          `Пункт отгрузки и дата будут применены ко всем ${ready.length} заказам.`,
+          `Пункт отгрузки и дата будут применены ко всем ${ready.length} заказам.\nДля ПВЗ надёжнее передавать поставку целиком — укажите короба по числу заказов в поставке.`,
           (shipping, printWin) => void runSendAllReadyToDelivery(ready, shipping, printWin),
+          undefined,
+          ready.length,
         )
       },
     })
@@ -2201,6 +2231,9 @@ function WbAssemblySellerPage() {
     setLoading(true)
     try {
       const result = await deliverSupply(supply.id, shipping, options)
+      if (result.cargo_stickers?.length) {
+        await printCargoStickers(result.cargo_stickers, printWin)
+      }
       if (result.supply_barcode_file) {
         setPrintHolderMessage(printWin, 'Загрузка QR поставки…')
         const channel = await printSupplySticker(result.supply_barcode_file, true, printWin)
@@ -2250,6 +2283,7 @@ function WbAssemblySellerPage() {
       `Поставка WB ${supply.wb_supply_id}\nСклад: ${supply.warehouse_name}\nЗаказов: ${supply.orders_count}`,
       (shipping, printWin) => void runDeliverSupply(supply, shipping, printWin),
       supply.wb_supply_id,
+      supply.orders_count,
     )
   }
 
@@ -2278,6 +2312,7 @@ function WbAssemblySellerPage() {
           `Поставка WB ${supply.wb_supply_id}\nСклад: ${supply.warehouse_name}`,
           (shipping, printWin) => void runDeliverSupply(supply, shipping, printWin, { force: true }),
           supply.wb_supply_id,
+          supply.orders_count,
         )
       },
     })
@@ -3815,6 +3850,7 @@ function WbAssemblySellerPage() {
           title={deliveryModal.title}
           message={deliveryModal.message}
           wbSupplyId={deliveryModal.wbSupplyId}
+          ordersCount={deliveryModal.ordersCount}
           loading={loading}
           onClose={() => {
             closePrintHolder(deliveryModal.printWin)

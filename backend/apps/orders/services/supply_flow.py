@@ -271,7 +271,12 @@ def _parse_deliver_error(exc: WBApiError) -> str:
       return (
         "WB уже принял эту поставку. Нажмите «Обновить заказы» — CRM синхронизирует статус."
       )
-    if any(token in text for token in ("supplyhaszeroorders", "zero orders")):
+    if any(token in text for token in ("trbx", "грузомест", "транспортировоч", "cargo place", "boxrequired")):
+    return (
+      "WB требует транспортировочные короба (грузоместа) для отгрузки в ПВЗ. "
+      "Выберите пункт «ПВЗ», укажите число коробов и повторите передачу в доставку."
+    )
+  if any(token in text for token in ("supplyhaszeroorders", "zero orders")):
       return (
         "WB не видит заказов в поставке. Нажмите «Обновить заказы» или отправьте заказы на сборку заново."
       )
@@ -1739,6 +1744,34 @@ def _finalize_supply_after_wb_deliver(
   return last_order, last_stock
 
 
+def _prepare_pvz_cargo_boxes_if_needed(
+  seller: Seller,
+  supply: Supply,
+  *,
+  cargo_box_count: int | None,
+  shipping_point_office_type: str | None,
+  user=None,
+) -> list[dict]:
+  from apps.orders.services.supply_cargo_places import (
+    ensure_supply_cargo_boxes,
+    shipping_point_requires_cargo_boxes,
+  )
+
+  if not shipping_point_requires_cargo_boxes(shipping_point_office_type):
+    return []
+  if cargo_box_count is None or int(cargo_box_count) < 1:
+    raise SupplyFlowError(
+      "Для отгрузки в ПВЗ укажите число транспортировочных коробов (грузомест).",
+      code="cargo_boxes_required",
+    )
+  return ensure_supply_cargo_boxes(
+    seller,
+    supply,
+    box_count=int(cargo_box_count),
+    user=user,
+  )
+
+
 def _delivery_result(
   order: Order,
   supply: Supply,
@@ -1751,6 +1784,7 @@ def _delivery_result(
   user=None,
   shipping_point_id: int | None = None,
   shipping_date: date | None = None,
+  cargo_stickers: list[dict] | None = None,
 ) -> dict:
   if supply_barcode_error and not supply_barcode_file:
     AuditLog.objects.create(
@@ -1778,6 +1812,8 @@ def _delivery_result(
     result["shipping_date"] = shipping_date.isoformat()
   if supply_barcode_error and not supply_barcode_file:
     result["supply_barcode_error"] = supply_barcode_error
+  if cargo_stickers:
+    result["cargo_stickers"] = cargo_stickers
   return result
 
 
@@ -1790,6 +1826,8 @@ def send_order_to_delivery(
   shipping_point_id: int | None = None,
   shipping_date: date | None = None,
   shipping_type: str = "selfShipping",
+  cargo_box_count: int | None = None,
+  shipping_point_office_type: str | None = None,
 ) -> dict:
   """
   Один заказ → deliver поставки WB → complete+waiting («В доставке»).
@@ -1893,16 +1931,25 @@ def send_order_to_delivery(
       seller=seller,
       shipping_point_id=shipping_point_id,
       shipping_date=shipping_date,
+      cargo_stickers=[],
     )
 
   _prepare_supply_orders_for_deliver(seller, supply, user=user)
 
+  cargo_stickers: list[dict] = []
   try:
     if not shipping_point_id or not shipping_date:
       raise SupplyFlowError(
         "Укажите пункт отгрузки (СЦ/ПВЗ) и дату отгрузки — это обязательно для WB.",
         code="shipping_required",
       )
+    cargo_stickers = _prepare_pvz_cargo_boxes_if_needed(
+      seller,
+      supply,
+      cargo_box_count=cargo_box_count,
+      shipping_point_office_type=shipping_point_office_type,
+      user=user,
+    )
     already_delivered = _prepare_wb_supply_deliver(
       client,
       supply,
@@ -1956,6 +2003,7 @@ def send_order_to_delivery(
     seller=seller,
     shipping_point_id=shipping_point_id,
     shipping_date=shipping_date,
+    cargo_stickers=cargo_stickers,
   )
 
 
@@ -2416,6 +2464,8 @@ def send_supply_to_delivery(
   shipping_date: date | None = None,
   shipping_type: str = "selfShipping",
   force: bool = False,
+  cargo_box_count: int | None = None,
+  shipping_point_office_type: str | None = None,
 ) -> dict:
   supply = (
     Supply.objects.filter(pk=supply_id, seller=seller)
@@ -2456,6 +2506,7 @@ def send_supply_to_delivery(
   supply_barcode_file = ""
   supply_barcode_value = ""
   supply_barcode_error = ""
+  cargo_stickers: list[dict] = []
 
   if supply.status in (Supply.Status.FORMING, Supply.Status.READY):
     _prepare_supply_orders_for_deliver(seller, supply, user=user, force=force)
@@ -2465,6 +2516,13 @@ def send_supply_to_delivery(
           "Укажите пункт отгрузки (СЦ/ПВЗ) и дату отгрузки — это обязательно для WB.",
           code="shipping_required",
         )
+      cargo_stickers = _prepare_pvz_cargo_boxes_if_needed(
+        seller,
+        supply,
+        cargo_box_count=cargo_box_count,
+        shipping_point_office_type=shipping_point_office_type,
+        user=user,
+      )
       already_delivered = _prepare_wb_supply_deliver(
         client,
         supply,
@@ -2526,6 +2584,9 @@ def send_supply_to_delivery(
     supply_barcode_error,
     user=user,
     seller=seller,
+    shipping_point_id=shipping_point_id,
+    shipping_date=shipping_date,
+    cargo_stickers=cargo_stickers,
   )
 
   _schedule_billing_refresh_after_delivery(seller)

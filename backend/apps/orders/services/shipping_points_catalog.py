@@ -37,11 +37,23 @@ def _is_sc_office_type(point: dict) -> bool:
   return _normalize_text(point.get("officeType")) in ("sc", "sw")
 
 
+def _is_pp_office_type(point: dict) -> bool:
+  return _normalize_text(point.get("officeType")) in ("pp", "pvz", "ppl")
+
+
 def _filter_sc_sw_points(points: list[dict]) -> list[dict]:
   """Только СЦ и склады WB — без ПВЗ, ППТ и officeType=pp."""
   return [
     point for point in points
     if isinstance(point, dict) and point.get("id") is not None and _is_sc_office_type(point)
+  ]
+
+
+def _filter_pp_points(points: list[dict]) -> list[dict]:
+  """ПВЗ / пункты приёма — грузоместа trbx обязательны перед deliver."""
+  return [
+    point for point in points
+    if isinstance(point, dict) and point.get("id") is not None and _is_pp_office_type(point)
   ]
 
 
@@ -78,6 +90,8 @@ def _fetch_city_shipping_points(
   client,
   city: str,
   cargo_types: tuple[int, ...],
+  *,
+  sc_only: bool = True,
 ) -> list[dict]:
   merged: dict[int, dict] = {}
   for cargo_type in cargo_types:
@@ -88,7 +102,7 @@ def _fetch_city_shipping_points(
     for point in batch:
       if not isinstance(point, dict) or point.get("id") is None:
         continue
-      if not _is_sc_office_type(point):
+      if sc_only and not _is_sc_office_type(point):
         continue
       point_id = int(point["id"])
       if point_id in merged:
@@ -217,6 +231,23 @@ def read_cached_sc_shipping_points(
   wb_supply_id: str | None = None,
 ) -> list[dict] | None:
   """Список СЦ из Redis — сначала по поставке, затем общий кэш селлера."""
+  bundle = read_cached_shipping_points_bundle(
+    seller_id,
+    cargo_type=cargo_type,
+    wb_supply_id=wb_supply_id,
+  )
+  if not bundle:
+    return None
+  sc_cached, _pp_cached = bundle
+  return sc_cached or None
+
+
+def read_cached_shipping_points_bundle(
+  seller_id: int,
+  *,
+  cargo_type: int,
+  wb_supply_id: str | None = None,
+) -> tuple[list[dict], list[dict]] | None:
   cargo_candidates = [int(cargo_type)]
   for fallback in SC_LIST_CARGO_TYPES:
     if fallback not in cargo_candidates:
@@ -233,10 +264,12 @@ def read_cached_sc_shipping_points(
         wb_supply_id=supply_suffix,
       )
       cached = cache.get(cache_key)
-      if isinstance(cached, dict):
-        sc_cached = cached.get("sc")
-        if isinstance(sc_cached, list) and sc_cached:
-          return sc_cached
+      if not isinstance(cached, dict):
+        continue
+      sc_cached = cached.get("sc")
+      pp_cached = cached.get("pp")
+      if isinstance(sc_cached, list) and sc_cached:
+        return sc_cached, pp_cached if isinstance(pp_cached, list) else []
   return None
 
 
@@ -262,15 +295,17 @@ def fetch_moscow_region_sc_shipping_points(
     seller_id=seller.id,
   )
   if not force_refresh:
-    sc_cached = read_cached_sc_shipping_points(
+    bundle = read_cached_shipping_points_bundle(
       seller.id,
       cargo_type=resolved_cargo,
       wb_supply_id=wb_supply_id,
     )
-    if sc_cached:
-      filtered = _filter_points_for_cargo(sc_cached, resolved_cargo)
-      if filtered:
-        return filtered, [], resolved_cargo
+    if bundle:
+      sc_cached, pp_cached = bundle
+      filtered_sc = _filter_points_for_cargo(sc_cached, resolved_cargo)
+      filtered_pp = _filter_points_for_cargo(pp_cached, resolved_cargo)
+      if filtered_sc or filtered_pp:
+        return filtered_sc, filtered_pp, resolved_cargo
 
   if cache_only:
     return [], [], resolved_cargo
@@ -283,7 +318,12 @@ def fetch_moscow_region_sc_shipping_points(
 
   merged: dict[int, dict] = {}
   for fetch_city in MOSCOW_REGION_50KM_CITIES:
-    for point in _fetch_city_shipping_points(client, fetch_city, SC_LIST_CARGO_TYPES):
+    for point in _fetch_city_shipping_points(
+      client,
+      fetch_city,
+      SC_LIST_CARGO_TYPES,
+      sc_only=False,
+    ):
       if not _point_supports_any_cargo(point, SC_LIST_CARGO_TYPES):
         continue
       point_id = int(point["id"])
@@ -293,16 +333,21 @@ def fetch_moscow_region_sc_shipping_points(
         merged[point_id] = point
     time.sleep(0.06)
 
+  all_merged = list(merged.values())
   sc_points = _filter_points_for_cargo(
-    _sort_sc_points(_filter_sc_sw_points(list(merged.values()))),
+    _sort_sc_points(_filter_sc_sw_points(all_merged)),
     resolved_cargo,
   )
-  if sc_points:
+  pp_points = _filter_points_for_cargo(
+    _sort_sc_points(_filter_pp_points(all_merged)),
+    resolved_cargo,
+  )
+  if sc_points or pp_points:
     cache.set(
       cache_key,
       {
         "sc": sc_points,
-        "pp": [],
+        "pp": pp_points,
         "cached_at": timezone.now().isoformat(),
         "seller_id": seller.id,
       },
@@ -310,7 +355,7 @@ def fetch_moscow_region_sc_shipping_points(
     )
     if wb_supply_id:
       cache_supply_cargo_type(seller.id, wb_supply_id, resolved_cargo)
-  return sc_points, [], resolved_cargo
+  return sc_points, pp_points, resolved_cargo
 
 
 def fetch_seller_shipping_points(

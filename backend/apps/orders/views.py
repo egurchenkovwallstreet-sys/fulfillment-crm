@@ -1439,7 +1439,7 @@ class AssemblyShippingPointsView(APIView):
     except SupplyFlowError as exc:
       return _assembly_error_response(exc)
 
-    if not sc_points:
+    if not sc_points and not pp_points:
       schedule_shipping_points_prefetch(
         seller,
         wb_supply_id=wb_supply_id,
@@ -1447,7 +1447,7 @@ class AssemblyShippingPointsView(APIView):
       )
       return _assembly_error_response(
         SupplyFlowError(
-          "Список СЦ ещё загружается в фоне (обычно 1–2 мин после «На сборку»). "
+          "Список пунктов отгрузки ещё загружается в фоне (обычно 1–2 мин после «На сборку»). "
           "Подождите — CRM обновит список автоматически.",
           code="shipping_points_loading",
         ),
@@ -1555,6 +1555,8 @@ class AssemblySendToDeliveryView(APIView):
         shipping_point_id=data["shipping_point_id"],
         shipping_date=data["shipping_date"],
         shipping_type=data.get("shipping_type") or "selfShipping",
+        cargo_box_count=data.get("cargo_box_count"),
+        shipping_point_office_type=(data.get("shipping_point_office_type") or "").strip() or None,
       )
     except SupplyFlowError as exc:
       return _assembly_error_response(exc)
@@ -1578,6 +1580,8 @@ class AssemblySendToDeliveryView(APIView):
       payload["supply_barcode_error"] = result["supply_barcode_error"]
     if result.get("stock"):
       payload["stock"] = result["stock"]
+    if result.get("cargo_stickers"):
+      payload["cargo_stickers"] = result["cargo_stickers"]
     return Response(payload)
 
 
@@ -1700,6 +1704,8 @@ class SupplyDeliverView(APIView):
         shipping_date=data["shipping_date"],
         shipping_type=data.get("shipping_type") or "selfShipping",
         force=bool(data.get("force")),
+        cargo_box_count=data.get("cargo_box_count"),
+        shipping_point_office_type=(data.get("shipping_point_office_type") or "").strip() or None,
       )
     except SupplyFlowError as exc:
       return _assembly_error_response(exc)
@@ -1713,6 +1719,8 @@ class SupplyDeliverView(APIView):
       payload["supply_barcode_file"] = result["supply_barcode_file"]
     if result.get("supply_barcode"):
       payload["supply_barcode"] = result["supply_barcode"]
+    if result.get("cargo_stickers"):
+      payload["cargo_stickers"] = result["cargo_stickers"]
     return Response(payload)
 
 

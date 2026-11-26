@@ -261,6 +261,12 @@ export interface SendAllToAssemblyResult {
   errors: Array<{ order_id: number; wb_order_id: number; error: string }>
 }
 
+export interface CargoStickerItem {
+  trbx_id: string
+  sort_order: number
+  sticker_file: string
+}
+
 export interface SendToDeliveryResult {
   success: boolean
   order: AssemblyOrder
@@ -272,6 +278,7 @@ export interface SendToDeliveryResult {
   supply_barcode?: string
   supply_barcode_error?: string
   stock?: StockDeductionInfo
+  cargo_stickers?: CargoStickerItem[]
 }
 
 export type ShippingPointOfficeType = 'sc' | 'sw' | 'pp'
@@ -289,6 +296,9 @@ export interface DeliveryShippingParams {
   shipping_point_id: number
   shipping_date: string
   shipping_type?: 'selfShipping' | 'transportCompany'
+  /** Число коробов (грузомест) — только для ПВЗ */
+  cargo_box_count?: number
+  shipping_point_office_type?: string
 }
 
 export interface ShippingPointsResult {
@@ -717,6 +727,7 @@ export interface DeliverSupplyResult {
   wb_supply_id: string
   supply_barcode_file?: string
   supply_barcode?: string
+  cargo_stickers?: CargoStickerItem[]
 }
 
 export function deliverSupply(
@@ -731,6 +742,8 @@ export function deliverSupply(
       shipping_date: shipping.shipping_date,
       shipping_type: shipping.shipping_type ?? 'selfShipping',
       force: options?.force ?? false,
+      cargo_box_count: shipping.cargo_box_count,
+      shipping_point_office_type: shipping.shipping_point_office_type,
     }),
   })
 }
@@ -749,6 +762,8 @@ export function sendOrderToDelivery(
         shipping_point_id: shipping.shipping_point_id,
         shipping_date: shipping.shipping_date,
         shipping_type: shipping.shipping_type ?? 'selfShipping',
+        cargo_box_count: shipping.cargo_box_count,
+        shipping_point_office_type: shipping.shipping_point_office_type,
       }),
     },
   )

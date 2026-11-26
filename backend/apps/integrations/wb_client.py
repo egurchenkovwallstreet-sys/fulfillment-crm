@@ -22,6 +22,33 @@ SUPPLY_CREATE_SETTLE_SEC = 0.8
 SUPPLY_ORDERS_BATCH_SIZE = 100
 
 
+def _extract_trbx_id_list(payload: object) -> list[str]:
+  ids: list[str] = []
+  if isinstance(payload, dict):
+    for key in ("trbxIds", "trbxids", "trbxes", "data", "result"):
+      nested = payload.get(key)
+      if not isinstance(nested, list):
+        continue
+      for item in nested:
+        if isinstance(item, dict):
+          raw = item.get("id") or item.get("trbxId") or item.get("trbx_id")
+          if raw is not None:
+            ids.append(str(raw))
+        elif item is not None:
+          ids.append(str(item))
+      if ids:
+        return ids
+  if isinstance(payload, list):
+    for item in payload:
+      if isinstance(item, dict):
+        raw = item.get("id") or item.get("trbxId") or item.get("trbx_id")
+        if raw is not None:
+          ids.append(str(raw))
+      elif item is not None:
+        ids.append(str(item))
+  return ids
+
+
 class WBApiError(Exception):
   def __init__(
     self,
@@ -624,6 +651,56 @@ class WBClient:
   def deliver_supply(self, supply_id: str) -> None:
     """PATCH /api/v3/supplies/{supplyId}/deliver — передать поставку в доставку."""
     self._request("PATCH", f"/api/v3/supplies/{supply_id}/deliver")
+
+  def create_supply_trbx(self, supply_id: str, amount: int) -> list[str]:
+    """POST /api/v3/supplies/{supplyId}/trbx — добавить грузоместа (ПВЗ)."""
+    if amount < 1:
+      return []
+    payload = self._request(
+      "POST",
+      f"/api/v3/supplies/{supply_id}/trbx",
+      json={"amount": int(amount)},
+    )
+    if isinstance(payload, dict):
+      raw = payload.get("trbxIds") or payload.get("trbxids") or []
+      return [str(item) for item in raw if str(item).strip()]
+    return []
+
+  def list_supply_trbx(self, supply_id: str) -> list[str]:
+    """GET /api/v3/supplies/{supplyId}/trbx — список ID грузомест."""
+    payload = self._request("GET", f"/api/v3/supplies/{supply_id}/trbx")
+    return _extract_trbx_id_list(payload)
+
+  def delete_supply_trbx(self, supply_id: str, trbx_ids: list[str]) -> None:
+    """DELETE /api/v3/supplies/{supplyId}/trbx — удалить грузоместа."""
+    normalized = [str(item).strip() for item in trbx_ids if str(item).strip()]
+    if not normalized:
+      return
+    self._request(
+      "DELETE",
+      f"/api/v3/supplies/{supply_id}/trbx",
+      json={"trbxIds": normalized},
+    )
+
+  def fetch_trbx_stickers(
+    self,
+    supply_id: str,
+    trbx_ids: list[str],
+    *,
+    barcode_type: str = "png",
+  ) -> dict | list:
+    """POST /api/v3/supplies/{supplyId}/trbx/stickers — QR коробов."""
+    normalized = [str(item).strip() for item in trbx_ids if str(item).strip()]
+    body: dict = {}
+    if normalized:
+      body["trbxIds"] = normalized
+    payload = self._request(
+      "POST",
+      f"/api/v3/supplies/{supply_id}/trbx/stickers",
+      params={"type": barcode_type},
+      json=body,
+    )
+    return payload if isinstance(payload, (dict, list)) else {}
 
   def fetch_supply_barcode(self, supply_id: str, *, barcode_type: str = "png") -> dict:
     """GET /api/v3/supplies/{supplyId}/barcode — QR-код поставки."""

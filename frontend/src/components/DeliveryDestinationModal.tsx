@@ -14,6 +14,7 @@ export type DeliveryDestinationPrefs = {
   city: string
   shippingPointId: number | null
   dateOffset: DeliveryDateOffset
+  destinationTab: 'sc' | 'pp'
 }
 
 type Props = {
@@ -21,13 +22,14 @@ type Props = {
   title: string
   message: string
   wbSupplyId?: string
+  ordersCount?: number
   initialPrefs?: DeliveryDestinationPrefs
   onConfirm: (params: DeliveryShippingParams) => void
   onClose: () => void
   loading?: boolean
 }
 
-const STORAGE_KEY = (sellerId: number) => `wb-delivery-shipping-v7-${sellerId}`
+const STORAGE_KEY = (sellerId: number) => `wb-delivery-shipping-v8-${sellerId}`
 const POLL_INTERVAL_MS = 4000
 const MAX_POLL_ATTEMPTS = 30
 
@@ -35,6 +37,7 @@ const DEFAULT_PREFS: DeliveryDestinationPrefs = {
   city: 'Москва и Московская область',
   shippingPointId: null,
   dateOffset: 0,
+  destinationTab: 'sc',
 }
 
 function readPrefs(sellerId: number): DeliveryDestinationPrefs {
@@ -51,6 +54,7 @@ function readPrefs(sellerId: number): DeliveryDestinationPrefs {
       dateOffset: ([0, 1, 2] as const).includes(parsed.dateOffset as DeliveryDateOffset)
         ? (parsed.dateOffset as DeliveryDateOffset)
         : 0,
+      destinationTab: parsed.destinationTab === 'pp' ? 'pp' : 'sc',
     }
   } catch {
     return DEFAULT_PREFS
@@ -95,11 +99,17 @@ function isShippingPointsLoadingError(err: unknown): boolean {
   return err instanceof ApiError && err.code === 'shipping_points_loading'
 }
 
+function isPpOfficeType(officeType: string | undefined): boolean {
+  const token = (officeType || '').trim().toLowerCase()
+  return token === 'pp' || token === 'pvz' || token === 'ppl'
+}
+
 export function DeliveryDestinationModal({
   sellerId,
   title,
   message,
   wbSupplyId,
+  ordersCount,
   initialPrefs,
   onConfirm,
   onClose,
@@ -111,16 +121,32 @@ export function DeliveryDestinationModal({
   )
   const [city, setCity] = useState(saved.city)
   const [dateOffset, setDateOffset] = useState<DeliveryDateOffset>(saved.dateOffset)
+  const [destinationTab, setDestinationTab] = useState<'sc' | 'pp'>(saved.destinationTab)
   const [selectedPointId, setSelectedPointId] = useState<number | ''>(
     saved.shippingPointId ?? '',
   )
-  const [points, setPoints] = useState<ShippingPoint[]>([])
+  const [scPoints, setScPoints] = useState<ShippingPoint[]>([])
+  const [ppPoints, setPpPoints] = useState<ShippingPoint[]>([])
   const [pointsLoading, setPointsLoading] = useState(false)
   const [pointsError, setPointsError] = useState('')
   const [pointsPolling, setPointsPolling] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
+  const [cargoBoxCount, setCargoBoxCount] = useState(1)
   const pollAttemptRef = useRef(0)
   const pollTimerRef = useRef<number | null>(null)
+
+  const points = destinationTab === 'pp' ? ppPoints : scPoints
+
+  const maxCargoBoxes = useMemo(() => {
+    if (!ordersCount || ordersCount < 1) return undefined
+    return Math.max(1, Math.floor(ordersCount / 2))
+  }, [ordersCount])
+
+  useEffect(() => {
+    if (destinationTab === 'pp' && maxCargoBoxes != null && cargoBoxCount > maxCargoBoxes) {
+      setCargoBoxCount(maxCargoBoxes)
+    }
+  }, [destinationTab, maxCargoBoxes, cargoBoxCount])
 
   const selectedPoint = useMemo(
     () => points.find((point) => point.id === selectedPointId) ?? null,
@@ -162,25 +188,28 @@ export function DeliveryDestinationModal({
           wb_supply_id: wbSupplyId,
           refresh: options?.refresh,
         })
-        const loaded = result.shipping_points_sc ?? result.shipping_points ?? []
+        const loadedSc = result.shipping_points_sc ?? result.shipping_points ?? []
+        const loadedPp = result.shipping_points_pp ?? []
         setCity(result.city || 'Москва и Московская область')
-        setPoints(loaded)
+        setScPoints(loadedSc)
+        setPpPoints(loadedPp)
         pollAttemptRef.current = 0
         setPointsPolling(false)
         clearPollTimer()
 
-        if (loaded.length === 0) {
+        const active = destinationTab === 'pp' ? loadedPp : loadedSc
+        if (active.length === 0 && loadedSc.length === 0 && loadedPp.length === 0) {
           setPointsError('WB не вернул пункты отгрузки по Москве и МО')
           setSelectedPointId('')
           return false
         }
 
         setSelectedPointId((current) => {
-          if (current !== '' && loaded.some((point) => point.id === current)) {
+          if (current !== '' && active.some((point) => point.id === current)) {
             return current
           }
           return resolvePreferredPointId(
-            loaded,
+            active,
             options?.preferredPointId ?? saved.shippingPointId,
           )
         })
@@ -188,15 +217,17 @@ export function DeliveryDestinationModal({
         return true
       } catch (err) {
         if (isShippingPointsLoadingError(err)) {
-          setPoints([])
+          setScPoints([])
+          setPpPoints([])
           setSelectedPointId('')
           setPointsPolling(true)
           setPointsError(
-            'Список СЦ загружается в фоне — CRM обновит его автоматически…',
+            'Список пунктов подгружается в фоне — CRM обновит автоматически…',
           )
           return false
         }
-        setPoints([])
+        setScPoints([])
+        setPpPoints([])
         setSelectedPointId('')
         setPointsPolling(false)
         pollAttemptRef.current = 0
@@ -209,7 +240,7 @@ export function DeliveryDestinationModal({
         }
       }
     },
-    [sellerId, wbSupplyId, saved.shippingPointId, clearPollTimer],
+    [sellerId, wbSupplyId, saved.shippingPointId, clearPollTimer, destinationTab],
   )
 
   useEffect(() => {
@@ -220,12 +251,21 @@ export function DeliveryDestinationModal({
   }, [loadPoints, saved.shippingPointId, clearPollTimer])
 
   useEffect(() => {
+    setSelectedPointId((current) => {
+      if (current !== '' && points.some((point) => point.id === current)) {
+        return current
+      }
+      return ''
+    })
+  }, [destinationTab, points])
+
+  useEffect(() => {
     if (!pointsPolling || pointsLoading) return
 
     if (pollAttemptRef.current >= MAX_POLL_ATTEMPTS) {
       setPointsPolling(false)
       setPointsError(
-        'Список СЦ не загрузился — нажмите «Обновить список» или подождите минуту после «На сборку».',
+        'Список не загрузился — нажмите «Обновить список» или подождите минуту после «На сборку».',
       )
       return
     }
@@ -250,16 +290,32 @@ export function DeliveryDestinationModal({
       setPointsError('Выберите пункт отгрузки')
       return
     }
+    const pvz = destinationTab === 'pp' || isPpOfficeType(selectedPoint?.officeType)
+    if (pvz) {
+      if (!Number.isFinite(cargoBoxCount) || cargoBoxCount < 1) {
+        setPointsError('Укажите число коробов (грузомест)')
+        return
+      }
+      if (maxCargoBoxes != null && cargoBoxCount > maxCargoBoxes) {
+        setPointsError(`WB разрешает не больше ${maxCargoBoxes} коробов для этой поставки`)
+        return
+      }
+    }
     const prefs: DeliveryDestinationPrefs = {
       city,
       shippingPointId: selectedPointId,
       dateOffset,
+      destinationTab: pvz ? 'pp' : 'sc',
     }
     writeDeliveryPrefs(sellerId, prefs)
     onConfirm({
       shipping_point_id: selectedPointId,
       shipping_date: formatShippingDate(dateOffset),
       shipping_type: 'selfShipping',
+      cargo_box_count: pvz ? cargoBoxCount : undefined,
+      shipping_point_office_type: pvz
+        ? (selectedPoint?.officeType || 'pp')
+        : (selectedPoint?.officeType || 'sc'),
     })
   }
 
@@ -268,6 +324,10 @@ export function DeliveryDestinationModal({
     { offset: 1, label: 'Завтра' },
     { offset: 2, label: 'Послезавтра' },
   ]
+
+  const confirmLabel = destinationTab === 'pp'
+    ? 'Создать короба и в доставку'
+    : 'Подтвердить и печать QR'
 
   return (
     <div className="assembly-modal-backdrop" role="presentation" onClick={onClose}>
@@ -280,10 +340,56 @@ export function DeliveryDestinationModal({
         <h2 id="delivery-destination-title">{title}</h2>
         <p className="assembly-modal__message delivery-destination-modal__message">{message}</p>
 
+        <div className="delivery-destination-modal__type-row">
+          <button
+            type="button"
+            className={`delivery-destination-modal__type${
+              destinationTab === 'sc' ? ' delivery-destination-modal__type--active' : ''
+            }`}
+            disabled={loading || pointsLoading}
+            onClick={() => setDestinationTab('sc')}
+          >
+            СЦ / склад WB
+          </button>
+          <button
+            type="button"
+            className={`delivery-destination-modal__type${
+              destinationTab === 'pp' ? ' delivery-destination-modal__type--active' : ''
+            }`}
+            disabled={loading || pointsLoading}
+            onClick={() => setDestinationTab('pp')}
+          >
+            ПВЗ (нужны короба)
+          </button>
+        </div>
+
         <p className="delivery-destination-modal__hint">
-          Список СЦ загружается в фоне после «На сборку». Москва и МО — {points.length}.
-          Выберите пункт (#ID в строке) — пропуск оформится строго на него.
+          {destinationTab === 'pp'
+            ? 'Для ПВЗ укажите число транспортировочных коробов — на каждый QR свой стикер.'
+            : 'СЦ / склад: печатается QR поставки (как раньше). Список грузится после «На сборку».'}
+          {' '}
+          Москва и МО — {destinationTab === 'pp' ? ppPoints.length : scPoints.length}.
         </p>
+
+        {destinationTab === 'pp' ? (
+          <label className="delivery-destination-modal__field">
+            <span>
+              Число коробов (грузомест)
+              {maxCargoBoxes != null ? ` · макс. ${maxCargoBoxes} по WB` : ''}
+            </span>
+            <input
+              type="number"
+              min={1}
+              max={maxCargoBoxes ?? 1000}
+              value={cargoBoxCount}
+              disabled={loading || pointsLoading}
+              onChange={(e) => {
+                const next = parseInt(e.target.value, 10)
+                setCargoBoxCount(Number.isFinite(next) && next > 0 ? next : 1)
+              }}
+            />
+          </label>
+        ) : null}
 
         <label className="delivery-destination-modal__field">
           <span>Поиск пункта отгрузки</span>
@@ -298,7 +404,7 @@ export function DeliveryDestinationModal({
 
         <div className="delivery-destination-modal__field">
           <span>
-            СЦ / склад
+            {destinationTab === 'pp' ? 'ПВЗ' : 'СЦ / склад'}
             {visiblePoints.length !== points.length
               ? ` — найдено ${visiblePoints.length} из ${points.length}`
               : points.length > 0
@@ -308,13 +414,17 @@ export function DeliveryDestinationModal({
           <div
             className="delivery-destination-modal__points"
             role="listbox"
-            aria-label="СЦ / склад"
+            aria-label={destinationTab === 'pp' ? 'ПВЗ' : 'СЦ / склад'}
           >
             {pointsLoading ? (
               <p className="delivery-destination-modal__points-empty">Загрузка пунктов…</p>
             ) : points.length === 0 ? (
               <p className="delivery-destination-modal__points-empty">
-                {pointsPolling ? 'Список СЦ подгружается в фоне…' : '— нет СЦ в этом регионе —'}
+                {pointsPolling
+                  ? 'Список подгружается в фоне…'
+                  : destinationTab === 'pp'
+                    ? '— нет ПВЗ в этом регионе —'
+                    : '— нет СЦ в этом регионе —'}
               </p>
             ) : visiblePoints.length === 0 ? (
               <p className="delivery-destination-modal__points-empty">— ничего не найдено —</p>
@@ -387,7 +497,7 @@ export function DeliveryDestinationModal({
             disabled={loading || pointsLoading || selectedPointId === ''}
             onClick={handleConfirm}
           >
-            Подтвердить и печать QR
+            {confirmLabel}
           </button>
           <button type="button" className="btn btn--secondary" onClick={onClose} disabled={loading}>
             Отмена

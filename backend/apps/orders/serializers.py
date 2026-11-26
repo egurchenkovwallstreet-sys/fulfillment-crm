@@ -575,6 +575,12 @@ class SendToDeliverySerializer(serializers.Serializer):
     default="selfShipping",
     required=False,
   )
+  cargo_box_count = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+  shipping_point_office_type = serializers.CharField(
+    required=False,
+    allow_blank=True,
+    max_length=20,
+  )
 
 
 class MoveOrdersToNewSupplySerializer(serializers.Serializer):
@@ -595,6 +601,12 @@ class SupplyDeliverSerializer(serializers.Serializer):
     required=False,
   )
   force = serializers.BooleanField(required=False, default=False)
+  cargo_box_count = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+  shipping_point_office_type = serializers.CharField(
+    required=False,
+    allow_blank=True,
+    max_length=20,
+  )
 
 
 class ReprintStickerSerializer(serializers.Serializer):

@@ -196,6 +196,35 @@ class Supply(models.Model):
     ordering = ["-created_at"]
 
 
+class SupplyCargoPlace(models.Model):
+  """Грузоместо (trbx) поставки FBS — отгрузка в ПВЗ WB."""
+
+  supply = models.ForeignKey(
+    Supply,
+    on_delete=models.CASCADE,
+    related_name="cargo_places",
+  )
+  wb_trbx_id = models.CharField("ID грузоместа WB", max_length=120)
+  sort_order = models.PositiveIntegerField("Номер короба", default=1)
+  sticker_file = models.TextField("QR короба (base64)", blank=True)
+  created_at = models.DateTimeField(auto_now_add=True)
+  updated_at = models.DateTimeField(auto_now=True)
+
+  class Meta:
+    verbose_name = "Грузоместо FBS"
+    verbose_name_plural = "Грузоместа FBS"
+    ordering = ["sort_order", "id"]
+    constraints = [
+      models.UniqueConstraint(
+        fields=["supply", "wb_trbx_id"],
+        name="uniq_supply_cargo_wb_trbx",
+      ),
+    ]
+
+  def __str__(self):
+    return f"{self.wb_trbx_id} → supply {self.supply_id}"
+
+
 class OzonPosting(models.Model):
   class CrmStage(models.TextChoices):
     NEW = "new", "Новые"
