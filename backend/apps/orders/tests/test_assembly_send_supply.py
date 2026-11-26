@@ -49,7 +49,7 @@ class AppendOrders409RetryTests(SimpleTestCase):
     from apps.orders.services import supply_flow
 
     supply_flow.fetch_stickers_for_orders = MagicMock(return_value=1)
-    supply_flow._create_new_forming_supply = MagicMock(
+    supply_flow._get_or_create_forming_supply = MagicMock(
       return_value=Supply(wb_supply_id="WB-GI-NEW", wb_warehouse_id=10),
     )
 

@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 from django.core.cache import cache
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Q, QuerySet
+from django.db.models import Count, Exists, OuterRef, Q, QuerySet
 from django.utils import timezone
 
 from apps.integrations.models import AuditLog
@@ -875,12 +875,33 @@ def _supply_open_in_wb(client, supply: Supply) -> bool:
   return True
 
 
-def _get_or_create_forming_supply(
+def _assert_serviced_wb_warehouse(seller: Seller, wb_warehouse_id: int) -> None:
+  """На сборку — только склады, включённые в настройках селлера."""
+  if not seller_has_warehouse_config(seller):
+    return
+  enabled = get_enabled_wb_warehouse_ids(seller)
+  if int(wb_warehouse_id) not in enabled:
+    raise SupplyFlowError(
+      f"Склад WB #{wb_warehouse_id} не обслуживается в CRM. "
+      "Включите склад в настройках селлера или обновите заказы.",
+      code="warehouse_not_serviced",
+    )
+
+
+def _find_empty_open_forming_supply(
   seller: Seller,
   wb_warehouse_id: int,
   client,
-) -> Supply:
-  """Одна формирующаяся поставка WB на склад (только открытая в ЛК WB)."""
+  *,
+  exclude_wb_supply_ids: set[str] | None = None,
+) -> Supply | None:
+  """Пустая forming-поставка на обслуживаемом складе, открытая в ЛК WB."""
+  _assert_serviced_wb_warehouse(seller, wb_warehouse_id)
+  excluded = {
+    str(raw_id).strip()
+    for raw_id in (exclude_wb_supply_ids or set())
+    if str(raw_id).strip()
+  }
   candidates = (
     Supply.objects.filter(
       seller=seller,
@@ -888,12 +909,37 @@ def _get_or_create_forming_supply(
       status=Supply.Status.FORMING,
     )
     .exclude(wb_supply_id="")
-    .order_by("-created_at")
+    .annotate(orders_count=Count("orders", distinct=True))
+    .filter(orders_count=0)
+    .order_by("created_at")
   )
   for supply in candidates:
+    wb_id = str(supply.wb_supply_id).strip()
+    if wb_id in excluded:
+      continue
     if _supply_open_in_wb(client, supply):
       return supply
+  return None
 
+
+def _get_or_create_forming_supply(
+  seller: Seller,
+  wb_warehouse_id: int,
+  client,
+  *,
+  exclude_wb_supply_ids: set[str] | None = None,
+) -> Supply:
+  """Пустая формирующаяся поставка на обслуживаемом складе; иначе создать новую в WB."""
+  existing = _find_empty_open_forming_supply(
+    seller,
+    wb_warehouse_id,
+    client,
+    exclude_wb_supply_ids=exclude_wb_supply_ids,
+  )
+  if existing:
+    return existing
+
+  _assert_serviced_wb_warehouse(seller, wb_warehouse_id)
   supply_name = f"CRM-S{seller.id}-W{wb_warehouse_id}-{timezone.now():%Y%m%d%H%M}"
   wb_supply_id = client.create_supply(supply_name)
   time.sleep(SUPPLY_CREATE_SETTLE_SEC)
@@ -1148,7 +1194,7 @@ def _resolve_move_target_supply(
 ) -> Supply:
   requested = (target_wb_supply_id or "").strip()
   if not requested:
-    return _create_new_forming_supply(seller, wb_warehouse_id, client)
+    return _get_or_create_forming_supply(seller, wb_warehouse_id, client)
   if requested in current_wb_ids:
     raise SupplyFlowError(
       "Нельзя перенести заказ в ту же поставку. Выберите другую поставку в ЛК WB или создайте новую.",
@@ -1351,10 +1397,12 @@ def _append_orders_to_forming_supply(
   for attempt in range(2):
     try:
       if not _supply_open_in_wb(client, active_supply):
-        active_supply = _create_new_forming_supply(
+        failed_id = str(active_supply.wb_supply_id or "").strip()
+        active_supply = _get_or_create_forming_supply(
           seller,
           int(active_supply.wb_warehouse_id),
           client,
+          exclude_wb_supply_ids={failed_id} if failed_id else None,
         )
         time.sleep(SUPPLY_CREATE_SETTLE_SEC)
       client.add_orders_to_supply(active_supply.wb_supply_id, wb_order_ids)
@@ -1364,15 +1412,17 @@ def _append_orders_to_forming_supply(
       last_exc = exc
       if exc.status_code != 409 or attempt == 1:
         raise
+      failed_id = str(active_supply.wb_supply_id or "").strip()
       logger.warning(
-        "WB 409 adding orders to supply=%s, creating new supply seller=%s",
-        active_supply.wb_supply_id,
+        "WB 409 adding orders to supply=%s, reuse empty or create supply seller=%s",
+        failed_id,
         seller.id,
       )
-      active_supply = _create_new_forming_supply(
+      active_supply = _get_or_create_forming_supply(
         seller,
         int(active_supply.wb_warehouse_id),
         client,
+        exclude_wb_supply_ids={failed_id} if failed_id else None,
       )
       time.sleep(SUPPLY_CREATE_SETTLE_SEC)
   if last_exc:
