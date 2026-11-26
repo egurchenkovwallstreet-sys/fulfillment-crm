@@ -272,11 +272,11 @@ def _parse_deliver_error(exc: WBApiError) -> str:
         "WB уже принял эту поставку. Нажмите «Обновить заказы» — CRM синхронизирует статус."
       )
     if any(token in text for token in ("trbx", "грузомест", "транспортировоч", "cargo place", "boxrequired")):
-    return (
-      "WB требует транспортировочные короба (грузоместа) для отгрузки в ПВЗ. "
-      "Выберите пункт «ПВЗ», укажите число коробов и повторите передачу в доставку."
-    )
-  if any(token in text for token in ("supplyhaszeroorders", "zero orders")):
+      return (
+        "WB требует транспортировочные короба (грузоместа) для отгрузки в ПВЗ. "
+        "Выберите пункт «ПВЗ», укажите число коробов и повторите передачу в доставку."
+      )
+    if any(token in text for token in ("supplyhaszeroorders", "zero orders")):
       return (
         "WB не видит заказов в поставке. Нажмите «Обновить заказы» или отправьте заказы на сборку заново."
       )
