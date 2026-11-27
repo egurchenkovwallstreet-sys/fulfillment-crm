@@ -2183,12 +2183,21 @@ function WbAssemblySellerPage() {
     let delivered = 0
     const errors: string[] = []
     const printedSupplyIds = new Set<string>()
+    const printedCargoSupplyIds = new Set<string>()
     const qrErrors: string[] = []
 
     for (const order of ready) {
       try {
         const result = await sendOrderToDelivery(id, order.id, shipping)
         delivered += 1
+        if (
+          result.wb_supply_id &&
+          result.cargo_stickers?.length &&
+          !printedCargoSupplyIds.has(result.wb_supply_id)
+        ) {
+          await printCargoStickers(result.cargo_stickers, printWin)
+          printedCargoSupplyIds.add(result.wb_supply_id)
+        }
         if (result.wb_supply_id && !printedSupplyIds.has(result.wb_supply_id)) {
           const printResult = await printSupplyBarcodeAfterDelivery(result, printWin)
           if (printResult.channel) {

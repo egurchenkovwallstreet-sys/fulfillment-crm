@@ -56,13 +56,29 @@ def _sync_cargo_places_from_wb(supply: Supply, trbx_ids: list[str]) -> None:
     SupplyCargoPlace.objects.filter(pk__in=stale_ids).delete()
 
 
-def _extract_trbx_sticker_files(payload: object) -> list[tuple[str, str]]:
-  """Пары (trbx_id, base64 file)."""
-  stickers: list[tuple[str, str]] = []
+def _sticker_files_ordered(payload: object) -> list[str]:
+  """Base64 PNG/SVG из ответа WB POST .../trbx/stickers (только поле file)."""
+  files: list[str] = []
+  stickers = None
+  if isinstance(payload, dict):
+    raw = payload.get("stickers")
+    if isinstance(raw, list):
+      stickers = raw
+  elif isinstance(payload, list):
+    stickers = payload
+  if stickers:
+    for item in stickers:
+      if not isinstance(item, dict):
+        continue
+      file_val = str(item.get("file") or "").strip()
+      if file_val:
+        files.append(file_val)
+    if files:
+      return files
 
   def walk(node: object) -> None:
     if isinstance(node, dict):
-      file_val = node.get("file") or node.get("barcode") or ""
+      file_val = str(node.get("file") or "").strip()
       trbx_id = (
         node.get("trbxId")
         or node.get("trbx_id")
@@ -70,8 +86,8 @@ def _extract_trbx_sticker_files(payload: object) -> list[tuple[str, str]]:
         or ""
       )
       if file_val and trbx_id:
-        stickers.append((str(trbx_id), str(file_val)))
-      for key in ("stickers", "trbxes", "data", "result", "trbxIds"):
+        files.append(file_val)
+      for key in ("stickers", "trbxes", "data", "result"):
         if key in node:
           walk(node.get(key))
     elif isinstance(node, list):
@@ -79,7 +95,43 @@ def _extract_trbx_sticker_files(payload: object) -> list[tuple[str, str]]:
         walk(item)
 
   walk(payload)
-  return stickers
+  return files
+
+
+def _map_trbx_sticker_files(payload: object, trbx_ids: list[str]) -> dict[str, str]:
+  """
+  Сопоставить грузоместа со стикерами.
+  WB в stickers[] часто отдаёт только file+barcode без trbxId — тогда порядок = trbxIds.
+  """
+  by_id: dict[str, str] = {}
+
+  def walk_id_pairs(node: object) -> None:
+    if isinstance(node, dict):
+      file_val = str(node.get("file") or "").strip()
+      trbx_id = (
+        node.get("trbxId")
+        or node.get("trbx_id")
+        or node.get("id")
+        or ""
+      )
+      if file_val and trbx_id:
+        by_id[str(trbx_id)] = file_val
+      for key in ("stickers", "trbxes", "data", "result", "trbxIds"):
+        if key in node:
+          walk_id_pairs(node.get(key))
+    elif isinstance(node, list):
+      for item in node:
+        walk_id_pairs(item)
+
+  walk_id_pairs(payload)
+  if by_id:
+    return by_id
+
+  ordered = _sticker_files_ordered(payload)
+  for index, wb_id in enumerate(trbx_ids):
+    if index < len(ordered):
+      by_id[str(wb_id)] = ordered[index]
+  return by_id
 
 
 @transaction.atomic
@@ -174,18 +226,20 @@ def ensure_supply_cargo_boxes(
       code="wb_trbx_incomplete",
     )
 
-  sticker_payload: list[tuple[str, str]] = []
   try:
-    sticker_payload = _extract_trbx_sticker_files(
-      client.fetch_trbx_stickers(supply.wb_supply_id, trbx_ids),
-    )
+    raw_stickers = client.fetch_trbx_stickers(supply.wb_supply_id, trbx_ids)
+    by_id = _map_trbx_sticker_files(raw_stickers, trbx_ids)
   except WBApiError as exc:
     raise SupplyFlowError(
       f"WB не вернул QR грузомест: {exc}",
       code="wb_trbx_stickers_failed",
     ) from exc
 
-  by_id = {trbx_id: file_val for trbx_id, file_val in sticker_payload}
+  if len(by_id) < box_count:
+    raise SupplyFlowError(
+      "WB вернул стикеры не для всех грузомест — повторите печать коробов.",
+      code="wb_trbx_stickers_failed",
+    )
   result: list[dict] = []
   for place in places:
     file_val = (place.sticker_file or "").strip() or by_id.get(place.wb_trbx_id, "")
