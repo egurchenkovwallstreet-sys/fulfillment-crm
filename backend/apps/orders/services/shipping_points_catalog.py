@@ -8,13 +8,16 @@ from django.core.cache import cache
 from django.utils import timezone
 
 from apps.integrations.wb_client import WBApiError
-from apps.orders.services.moscow_region_cities import MOSCOW_REGION_50KM_CITIES
+from apps.orders.services.moscow_region_cities import (
+  MKAD_50KM_QUERY_CITIES,
+  point_within_mkad_50km,
+)
 from apps.sellers.models import Seller
 
 logger = logging.getLogger(__name__)
 
 SC_LIST_CARGO_TYPES: tuple[int, ...] = (1, 3)
-SHIPPING_POINTS_CACHE_VERSION = "v13"
+SHIPPING_POINTS_CACHE_VERSION = "v14"
 SHIPPING_PREFETCH_NEAR_DONE_THRESHOLD = 10
 SHIPPING_PREFETCH_DEBOUNCE_SEC = 300
 SHIPPING_SUPPLY_PREFETCH_FLAG_TTL = 900
@@ -282,7 +285,7 @@ def fetch_moscow_region_sc_shipping_points(
   force_refresh: bool = False,
   cache_only: bool = False,
 ) -> tuple[list[dict], list[dict], int]:
-  """СЦ и склады WB: Москва и МО ~50 км. Только то, что вернул API селлера."""
+  """СЦ и ПВЗ WB: радиус ~50 км от МКАД (не вся Россия)."""
   from apps.orders.services.assembly import _get_client
 
   if not seller.fulfillment_id:
@@ -318,7 +321,7 @@ def fetch_moscow_region_sc_shipping_points(
   )
 
   merged: dict[int, dict] = {}
-  for fetch_city in MOSCOW_REGION_50KM_CITIES:
+  for fetch_city in MKAD_50KM_QUERY_CITIES:
     for point in _fetch_city_shipping_points(
       client,
       fetch_city,
@@ -334,7 +337,10 @@ def fetch_moscow_region_sc_shipping_points(
         merged[point_id] = point
     time.sleep(0.06)
 
-  all_merged = list(merged.values())
+  all_merged = [
+    point for point in merged.values()
+    if point_within_mkad_50km(point)
+  ]
   sc_points = _filter_points_for_cargo(
     _sort_sc_points(_filter_sc_sw_points(all_merged)),
     resolved_cargo,
@@ -384,8 +390,27 @@ def fetch_seller_shipping_points(
     wb_supply_id=wb_supply_id,
   )
   points = _fetch_city_shipping_points(client, city, SC_LIST_CARGO_TYPES)
+  points = [point for point in points if point_within_mkad_50km(point)]
   sc_points = _sort_sc_points(_filter_sc_sw_points(points))
   return sc_points, [], resolved_cargo
+
+
+def fetch_mkad_50km_sc_shipping_points(
+  seller: Seller,
+  *,
+  cargo_type: int | None = None,
+  wb_supply_id: str | None = None,
+  force_refresh: bool = False,
+  cache_only: bool = False,
+) -> tuple[list[dict], list[dict], int]:
+  """Пункты СЦ/ПВЗ в радиусе ~50 км от МКАД (scope all_sc в API)."""
+  return fetch_moscow_region_sc_shipping_points(
+    seller,
+    cargo_type=cargo_type,
+    wb_supply_id=wb_supply_id,
+    force_refresh=force_refresh,
+    cache_only=cache_only,
+  )
 
 
 def fetch_all_russia_sc_shipping_points(
@@ -394,10 +419,13 @@ def fetch_all_russia_sc_shipping_points(
   cargo_type: int | None = None,
   wb_supply_id: str | None = None,
   force_refresh: bool = False,
+  cache_only: bool = False,
 ) -> tuple[list[dict], list[dict], int]:
-  return fetch_moscow_region_sc_shipping_points(
+  """Устаревшее имя — только МКАД + 50 км, не Россия."""
+  return fetch_mkad_50km_sc_shipping_points(
     seller,
     cargo_type=cargo_type,
     wb_supply_id=wb_supply_id,
     force_refresh=force_refresh,
+    cache_only=cache_only,
   )

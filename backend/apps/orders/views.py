@@ -1417,7 +1417,7 @@ class AssemblyShippingPointsView(APIView):
           cache_only=True,
           force_refresh=False,
         )
-        city = "Москва и Московская область"
+        city = "МКАД + 50 км"
         from_cache = bool(sc_points or pp_points)
         if force_refresh or (not sc_points and not pp_points):
           schedule_shipping_points_prefetch(

@@ -34,7 +34,7 @@ const POLL_INTERVAL_MS = 4000
 const MAX_POLL_ATTEMPTS = 30
 
 const DEFAULT_PREFS: DeliveryDestinationPrefs = {
-  city: 'Москва и Московская область',
+  city: 'МКАД + 50 км',
   shippingPointId: null,
   dateOffset: 0,
   destinationTab: 'sc',
@@ -190,7 +190,7 @@ export function DeliveryDestinationModal({
         })
         const loadedSc = result.shipping_points_sc ?? result.shipping_points ?? []
         const loadedPp = result.shipping_points_pp ?? []
-        setCity(result.city || 'Москва и Московская область')
+        setCity(result.city || 'МКАД + 50 км')
         setScPoints(loadedSc)
         setPpPoints(loadedPp)
         pollAttemptRef.current = 0
@@ -199,7 +199,7 @@ export function DeliveryDestinationModal({
 
         const active = destinationTab === 'pp' ? loadedPp : loadedSc
         if (active.length === 0 && loadedSc.length === 0 && loadedPp.length === 0) {
-          setPointsError('WB не вернул пункты отгрузки по Москве и МО')
+          setPointsError('WB не вернул пункты отгрузки в зоне МКАД + 50 км')
           setSelectedPointId('')
           return false
         }

@@ -718,7 +718,7 @@ def fetch_fulfillment_shipping_points_catalog(
 
   return {
     "success": True,
-    "city": "Москва и Московская область (~50 км)",
+    "city": "МКАД + 50 км",
     "scope": "all_sc",
     "cargo_type": resolved_cargo,
     "fulfillment_id": fulfillment.id,
@@ -741,7 +741,7 @@ def fetch_all_russia_sc_shipping_points(
   force_refresh: bool = False,
   cache_only: bool = False,
 ) -> tuple[list[dict], list[dict], int]:
-  """Обратная совместимость scope=all_sc → Москва и МО (СЦ и склады)."""
+  """Обратная совместимость scope=all_sc → МКАД + 50 км (не вся Россия)."""
   return fetch_moscow_region_sc_shipping_points(
     seller,
     cargo_type=cargo_type,

@@ -2,6 +2,7 @@ from django.core.cache import cache
 from django.test import SimpleTestCase, TestCase
 
 from apps.orders.services import supply_flow
+from apps.orders.services.moscow_region_cities import point_within_mkad_50km
 from apps.orders.services.shipping_points_catalog import (
   ALL_SC_SHIPPING_CACHE_TTL,
   SC_LIST_CARGO_TYPES,
@@ -23,7 +24,7 @@ class ShippingPointsCatalogTests(SimpleTestCase):
     self.assertEqual(SC_LIST_CARGO_TYPES, (1, 3))
 
   def test_supply_flow_reexports_cache_version(self):
-    self.assertEqual(supply_flow.SHIPPING_POINTS_CACHE_VERSION, "v13")
+    self.assertEqual(supply_flow.SHIPPING_POINTS_CACHE_VERSION, "v14")
 
   def test_filter_sc_sw_excludes_pp_and_pvz(self):
     points = [
@@ -71,6 +72,25 @@ class ShippingPointsCatalogTests(SimpleTestCase):
     key = _seller_shipping_cache_key(42, 1, wb_supply_id="WB-GI-99")
     self.assertIn("seller:42", key)
     self.assertIn("supply:WB-GI-99", key)
+
+  def test_mkad_filter_accepts_moscow_sc(self):
+    self.assertTrue(
+      point_within_mkad_50km(
+        {"city": "Москва", "name": "СЦ Внуково", "address": "Внуково"},
+      ),
+    )
+
+  def test_mkad_filter_rejects_far_regions(self):
+    self.assertFalse(
+      point_within_mkad_50km(
+        {"city": "Казань", "name": "СЦ Казань", "address": ""},
+      ),
+    )
+    self.assertFalse(
+      point_within_mkad_50km(
+        {"city": "Московская область", "name": "СЦ", "address": "г. Серпухов"},
+      ),
+    )
 
   def test_zone_label_north_for_veshki(self):
     point = {"name": "Москва (Вёшки)", "address": "Липкинское ш.", "city": "Мытищи"}
