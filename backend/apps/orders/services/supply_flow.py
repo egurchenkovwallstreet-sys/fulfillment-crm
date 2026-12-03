@@ -309,26 +309,38 @@ def _assert_wb_supply_shipping_applied(
   shipping_date: date,
 ) -> None:
   """Убедиться, что WB сохранил пункт и дату отгрузки перед deliver."""
-  try:
-    raw = client.fetch_supply(supply.wb_supply_id)
-  except WBApiError as exc:
-    raise SupplyFlowError(
-      "WB не подтвердил пункт отгрузки — повторите передачу в доставку "
-      f"или выберите другой пункт (#{shipping_point_id}).",
-      code="wb_shipping_verify_failed",
-    ) from exc
-  details = _unwrap_wb_supply_dict(raw if isinstance(raw, dict) else {})
-  wb_point = details.get("shippingPointId")
-  wb_date = str(details.get("shippingDt") or "").strip()[:10]
+  from apps.orders.services.shipping_point_deliver import (
+    extract_wb_shipping_date,
+    extract_wb_shipping_point_id,
+  )
+
   expected_date = shipping_date.isoformat()
-  if wb_point is None or int(wb_point) != int(shipping_point_id) or wb_date != expected_date:
-    raise SupplyFlowError(
-      "WB не сохранил параметры отгрузки для поставки "
-      f"{supply.wb_supply_id}. Выбрали #{shipping_point_id}, "
-      f"в WB сейчас #{wb_point or '—'}. Выберите пункт из актуального списка "
-      "и повторите передачу в доставку.",
-      code="wb_shipping_not_applied",
-    )
+  last_point: int | None = None
+  last_date = ""
+  for attempt in range(5):
+    try:
+      raw = client.fetch_supply(supply.wb_supply_id)
+    except WBApiError as exc:
+      raise SupplyFlowError(
+        "WB не подтвердил пункт отгрузки — повторите передачу в доставку "
+        f"или выберите другой пункт (#{shipping_point_id}).",
+        code="wb_shipping_verify_failed",
+      ) from exc
+    details = _unwrap_wb_supply_dict(raw if isinstance(raw, dict) else {})
+    last_point = extract_wb_shipping_point_id(details)
+    last_date = extract_wb_shipping_date(details)
+    if last_point is not None and int(last_point) == int(shipping_point_id):
+      if last_date == expected_date or not last_date:
+        return
+    if attempt < 4:
+      time.sleep(0.4)
+  raise SupplyFlowError(
+    "WB не сохранил параметры отгрузки для поставки "
+    f"{supply.wb_supply_id}. Выбрали #{shipping_point_id}, "
+    f"в WB сейчас #{last_point if last_point is not None else '—'}. "
+    "Выберите пункт из актуального списка и повторите передачу в доставку.",
+    code="wb_shipping_not_applied",
+  )
 
 
 def _assert_wb_supply_orders_ready(client, supply: Supply) -> None:
@@ -781,13 +793,27 @@ def _prepare_wb_supply_deliver(
   shipping_point_id: int,
   shipping_date: date,
   shipping_type: str = "selfShipping",
+  shipping_point_office_type: str | None = None,
 ) -> bool:
   """
   Установить параметры отгрузки и проверить поставку в WB.
   Возвращает True, если поставка уже закрыта в WB (deliver вызывать не нужно).
   """
+  from apps.orders.services.shipping_point_deliver import (
+    _point_label,
+    extract_wb_shipping_point_id,
+    validate_shipping_point_for_deliver,
+  )
+
   if not supply.wb_supply_id:
     raise SupplyFlowError("У поставки нет ID WB", code="no_supply")
+  point_meta = validate_shipping_point_for_deliver(
+    supply.seller,
+    shipping_point_id,
+    shipping_point_office_type=shipping_point_office_type,
+    wb_supply_id=supply.wb_supply_id,
+    client=client,
+  )
   try:
     raw = client.fetch_supply(supply.wb_supply_id)
   except WBApiError as exc:
@@ -795,7 +821,7 @@ def _prepare_wb_supply_deliver(
     raw = {}
   details = _unwrap_wb_supply_dict(raw if isinstance(raw, dict) else {})
   if _wb_supply_closed(details):
-    wb_point = details.get("shippingPointId")
+    wb_point = extract_wb_shipping_point_id(details)
     if wb_point is not None and int(wb_point) != int(shipping_point_id):
       raise SupplyFlowError(
         "Поставка уже закрыта в WB на другой пункт отгрузки "
@@ -816,6 +842,18 @@ def _prepare_wb_supply_deliver(
     supply,
     shipping_point_id=shipping_point_id,
     shipping_date=shipping_date,
+  )
+  label = _point_label(point_meta)
+  supply.wb_shipping_point_id = int(shipping_point_id)
+  supply.wb_shipping_point_name = label[:255]
+  supply.wb_shipping_date = shipping_date
+  supply.save(
+    update_fields=[
+      "wb_shipping_point_id",
+      "wb_shipping_point_name",
+      "wb_shipping_date",
+      "updated_at",
+    ],
   )
   sync_supply_marking_from_wb(supply.seller, supply, client=client)
   _assert_wb_supply_orders_ready(client, supply)
@@ -1808,6 +1846,8 @@ def _delivery_result(
   }
   if shipping_point_id is not None:
     result["shipping_point_id"] = int(shipping_point_id)
+  if getattr(supply, "wb_shipping_point_name", ""):
+    result["shipping_point_name"] = str(supply.wb_shipping_point_name)
   if shipping_date is not None:
     result["shipping_date"] = shipping_date.isoformat()
   if supply_barcode_error and not supply_barcode_file:
@@ -1908,6 +1948,7 @@ def send_order_to_delivery(
       shipping_point_id=shipping_point_id,
       shipping_date=shipping_date,
       shipping_type=shipping_type,
+      shipping_point_office_type=shipping_point_office_type,
     )
     supply_barcode_file, supply_barcode_value, supply_barcode_error = _fetch_supply_barcode_payload(
       client,
@@ -1956,6 +1997,7 @@ def send_order_to_delivery(
       shipping_point_id=shipping_point_id,
       shipping_date=shipping_date,
       shipping_type=shipping_type,
+      shipping_point_office_type=shipping_point_office_type,
     )
     if not already_delivered:
       client.deliver_supply(supply.wb_supply_id)
@@ -2529,6 +2571,7 @@ def send_supply_to_delivery(
         shipping_point_id=shipping_point_id,
         shipping_date=shipping_date,
         shipping_type=shipping_type,
+        shipping_point_office_type=shipping_point_office_type,
       )
       if not already_delivered:
         client.deliver_supply(supply.wb_supply_id)
@@ -2553,6 +2596,7 @@ def send_supply_to_delivery(
       shipping_point_id=shipping_point_id,
       shipping_date=shipping_date,
       shipping_type=shipping_type,
+      shipping_point_office_type=shipping_point_office_type,
     )
     supply_barcode_file, supply_barcode_value, supply_barcode_error = _fetch_supply_barcode_payload(
       client,

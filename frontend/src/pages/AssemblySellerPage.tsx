@@ -1964,9 +1964,12 @@ function WbAssemblySellerPage() {
       if (result.cargo_stickers?.length) {
         await printCargoStickers(result.cargo_stickers, printWin)
       }
-      const scLabel = result.shipping_point_id
-        ? `, СЦ #${result.shipping_point_id}`
-        : `, СЦ #${shipping.shipping_point_id}`
+      const pointLabel =
+        result.shipping_point_name ||
+        (result.shipping_point_id
+          ? `пункт #${result.shipping_point_id}`
+          : `пункт #${shipping.shipping_point_id}`)
+      const scLabel = `, отгрузка: ${pointLabel}`
       const msg = `Шаг 4: заказ WB #${result.order.wb_order_id} передан в доставку${scLabel}`
       setLastPrinted(null)
       setStage('complete')

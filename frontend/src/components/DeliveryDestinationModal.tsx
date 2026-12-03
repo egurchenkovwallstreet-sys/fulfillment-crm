@@ -349,7 +349,7 @@ export function DeliveryDestinationModal({
             disabled={loading || pointsLoading}
             onClick={() => setDestinationTab('sc')}
           >
-            СЦ / склад WB
+            Сортировочный центр (СЦ)
           </button>
           <button
             type="button"
@@ -366,7 +366,7 @@ export function DeliveryDestinationModal({
         <p className="delivery-destination-modal__hint">
           {destinationTab === 'pp'
             ? 'Для ПВЗ укажите число транспортировочных коробов — на каждый QR свой стикер.'
-            : 'СЦ / склад: печатается QR поставки (как раньше). Список грузится после «На сборку».'}
+            : 'Куда везёте груз: только СЦ WB, не обслуживаемый склад FBS. Пропуск и QR — на выбранный пункт.'}
           {' '}
           Москва и МО — {destinationTab === 'pp' ? ppPoints.length : scPoints.length}.
         </p>
@@ -404,7 +404,7 @@ export function DeliveryDestinationModal({
 
         <div className="delivery-destination-modal__field">
           <span>
-            {destinationTab === 'pp' ? 'ПВЗ' : 'СЦ / склад'}
+            {destinationTab === 'pp' ? 'ПВЗ' : 'СЦ отгрузки'}
             {visiblePoints.length !== points.length
               ? ` — найдено ${visiblePoints.length} из ${points.length}`
               : points.length > 0
@@ -414,7 +414,7 @@ export function DeliveryDestinationModal({
           <div
             className="delivery-destination-modal__points"
             role="listbox"
-            aria-label={destinationTab === 'pp' ? 'ПВЗ' : 'СЦ / склад'}
+            aria-label={destinationTab === 'pp' ? 'ПВЗ' : 'СЦ отгрузки'}
           >
             {pointsLoading ? (
               <p className="delivery-destination-modal__points-empty">Загрузка пунктов…</p>

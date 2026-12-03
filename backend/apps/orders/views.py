@@ -1579,6 +1579,8 @@ class AssemblySendToDeliveryView(APIView):
       payload["stock"] = result["stock"]
     if result.get("cargo_stickers"):
       payload["cargo_stickers"] = result["cargo_stickers"]
+    if result.get("shipping_point_name"):
+      payload["shipping_point_name"] = result["shipping_point_name"]
     return Response(payload)
 
 
@@ -1718,6 +1720,10 @@ class SupplyDeliverView(APIView):
       payload["supply_barcode"] = result["supply_barcode"]
     if result.get("cargo_stickers"):
       payload["cargo_stickers"] = result["cargo_stickers"]
+    if result.get("shipping_point_id") is not None:
+      payload["shipping_point_id"] = result["shipping_point_id"]
+    if result.get("shipping_point_name"):
+      payload["shipping_point_name"] = result["shipping_point_name"]
     return Response(payload)
 
 

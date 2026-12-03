@@ -23,7 +23,7 @@ class ShippingPointsCatalogTests(SimpleTestCase):
     self.assertEqual(SC_LIST_CARGO_TYPES, (1, 3))
 
   def test_supply_flow_reexports_cache_version(self):
-    self.assertEqual(supply_flow.SHIPPING_POINTS_CACHE_VERSION, "v12")
+    self.assertEqual(supply_flow.SHIPPING_POINTS_CACHE_VERSION, "v13")
 
   def test_filter_sc_sw_excludes_pp_and_pvz(self):
     points = [
@@ -33,11 +33,11 @@ class ShippingPointsCatalogTests(SimpleTestCase):
       {"id": 4, "officeType": "pvz"},
     ]
     filtered = _filter_sc_sw_points(points)
-    self.assertEqual({point["id"] for point in filtered}, {1, 2})
+    self.assertEqual({point["id"] for point in filtered}, {1})
 
   def test_is_sc_office_type(self):
     self.assertTrue(_is_sc_office_type({"officeType": "sc"}))
-    self.assertTrue(_is_sc_office_type({"officeType": "sw"}))
+    self.assertFalse(_is_sc_office_type({"officeType": "sw"}))
     self.assertFalse(_is_sc_office_type({"officeType": "pp"}))
 
   def test_point_supports_any_cargo(self):

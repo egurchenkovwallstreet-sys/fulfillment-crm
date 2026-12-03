@@ -178,6 +178,19 @@ class Supply(models.Model):
     blank=True,
     db_index=True,
   )
+  wb_shipping_point_id = models.BigIntegerField(
+    "Пункт отгрузки WB (shippingPointId)",
+    null=True,
+    blank=True,
+    db_index=True,
+  )
+  wb_shipping_point_name = models.CharField(
+    "Пункт отгрузки (название)",
+    max_length=255,
+    blank=True,
+    default="",
+  )
+  wb_shipping_date = models.DateField("Дата отгрузки в WB", null=True, blank=True)
   status = models.CharField(
     max_length=20,
     choices=Status.choices,

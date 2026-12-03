@@ -14,7 +14,7 @@ from apps.sellers.models import Seller
 logger = logging.getLogger(__name__)
 
 SC_LIST_CARGO_TYPES: tuple[int, ...] = (1, 3)
-SHIPPING_POINTS_CACHE_VERSION = "v12"
+SHIPPING_POINTS_CACHE_VERSION = "v13"
 SHIPPING_PREFETCH_NEAR_DONE_THRESHOLD = 10
 SHIPPING_PREFETCH_DEBOUNCE_SEC = 300
 SHIPPING_SUPPLY_PREFETCH_FLAG_TTL = 900
@@ -34,7 +34,8 @@ def _point_haystack(point: dict) -> str:
 
 
 def _is_sc_office_type(point: dict) -> bool:
-  return _normalize_text(point.get("officeType")) in ("sc", "sw")
+  """Пункт приёма на СЦ WB — без sw (склад продавца FBS, это не адрес отгрузки)."""
+  return _normalize_text(point.get("officeType")) == "sc"
 
 
 def _is_pp_office_type(point: dict) -> bool:
@@ -42,7 +43,7 @@ def _is_pp_office_type(point: dict) -> bool:
 
 
 def _filter_sc_sw_points(points: list[dict]) -> list[dict]:
-  """Только СЦ и склады WB — без ПВЗ, ППТ и officeType=pp."""
+  """Только СЦ (officeType=sc) — без складов продавца sw и без ПВЗ."""
   return [
     point for point in points
     if isinstance(point, dict) and point.get("id") is not None and _is_sc_office_type(point)

@@ -100,13 +100,17 @@ class PrepareDeliverTests(SimpleTestCase):
       "closedAt": "2026-09-17T10:00:00Z",
       "shippingPointId": 100,
     }
-    supply = Supply(wb_supply_id="WB-GI-99", status=Supply.Status.READY)
-    already = _prepare_wb_supply_deliver(
-      client,
-      supply,
-      shipping_point_id=100,
-      shipping_date=date.today(),
-    )
+    supply = Supply(wb_supply_id="WB-GI-99", status=Supply.Status.READY, seller_id=1)
+    with patch(
+      "apps.orders.services.shipping_point_deliver.validate_shipping_point_for_deliver",
+      return_value={"id": 100, "officeType": "sc", "name": "SC"},
+    ):
+      already = _prepare_wb_supply_deliver(
+        client,
+        supply,
+        shipping_point_id=100,
+        shipping_date=date.today(),
+      )
     self.assertTrue(already)
     client.set_supplies_shipping_method.assert_not_called()
 
@@ -117,14 +121,18 @@ class PrepareDeliverTests(SimpleTestCase):
       "closedAt": "2026-09-17T10:00:00Z",
       "shippingPointId": 200,
     }
-    supply = Supply(wb_supply_id="WB-GI-99", status=Supply.Status.CONFIRMED)
-    with self.assertRaises(SupplyFlowError) as ctx:
-      _prepare_wb_supply_deliver(
-        client,
-        supply,
-        shipping_point_id=100,
-        shipping_date=date.today(),
-      )
+    supply = Supply(wb_supply_id="WB-GI-99", status=Supply.Status.CONFIRMED, seller_id=1)
+    with patch(
+      "apps.orders.services.shipping_point_deliver.validate_shipping_point_for_deliver",
+      return_value={"id": 100, "officeType": "sc", "name": "SC"},
+    ):
+      with self.assertRaises(SupplyFlowError) as ctx:
+        _prepare_wb_supply_deliver(
+          client,
+          supply,
+          shipping_point_id=100,
+          shipping_date=date.today(),
+        )
     self.assertEqual(ctx.exception.code, "wb_shipping_locked")
     client.set_supplies_shipping_method.assert_not_called()
 
@@ -147,7 +155,10 @@ class PrepareDeliverTests(SimpleTestCase):
       {"shippingPointId": 100, "shippingDt": today.isoformat()},
     ]
     supply = Supply(wb_supply_id="WB-GI-88", status=Supply.Status.READY, seller_id=1)
-    with patch("apps.orders.services.supply_flow.sync_supply_marking_from_wb"), patch(
+    with patch(
+      "apps.orders.services.shipping_point_deliver.validate_shipping_point_for_deliver",
+      return_value={"id": 100, "officeType": "sc", "name": "Test SC"},
+    ), patch("apps.orders.services.supply_flow.sync_supply_marking_from_wb"), patch(
       "apps.orders.services.supply_flow._assert_wb_supply_orders_ready",
     ):
       already = _prepare_wb_supply_deliver(
@@ -168,7 +179,10 @@ class PrepareDeliverTests(SimpleTestCase):
       {"shippingPointId": 200, "shippingDt": today.isoformat()},
     ]
     supply = Supply(wb_supply_id="WB-GI-89", status=Supply.Status.READY, seller_id=1)
-    with patch("apps.orders.services.supply_flow.sync_supply_marking_from_wb"):
+    with patch(
+      "apps.orders.services.shipping_point_deliver.validate_shipping_point_for_deliver",
+      return_value={"id": 100, "officeType": "sc", "name": "Test SC"},
+    ), patch("apps.orders.services.supply_flow.sync_supply_marking_from_wb"):
       with self.assertRaises(SupplyFlowError) as ctx:
         _prepare_wb_supply_deliver(
           client,
