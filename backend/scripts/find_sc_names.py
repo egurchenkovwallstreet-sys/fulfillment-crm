@@ -49,6 +49,16 @@ for city in MKAD_50KM_QUERY_CITIES:
       )
 
 print(f"\nfound raw matches: {len(found)}")
+
+print("\n--- dump SC list after full refresh ---")
+from apps.orders.services.shipping_points_catalog import fetch_moscow_region_sc_shipping_points
+
+sc_all, pp_all, cargo = fetch_moscow_region_sc_shipping_points(seller, force_refresh=True)
+print("full sc", len(sc_all), "pp", len(pp_all), "cargo", cargo)
+for p in sc_all:
+  name = (p.get("name") or "").lower().replace("ё", "е")
+  if any(k in name for k in ("кавказ", "бел", "веш", "дач", "хаб", "лыткар", "сц")):
+    print(" ", p.get("id"), p.get("name"), p.get("city"))
 EXTRA_CITIES = (
   "Вёшки",
   "Вешки",
