@@ -24,7 +24,7 @@ class ShippingPointsCatalogTests(SimpleTestCase):
     self.assertEqual(SC_LIST_CARGO_TYPES, (1, 3))
 
   def test_supply_flow_reexports_cache_version(self):
-    self.assertEqual(supply_flow.SHIPPING_POINTS_CACHE_VERSION, "v15")
+    self.assertEqual(supply_flow.SHIPPING_POINTS_CACHE_VERSION, "v16")
 
   def test_filter_sc_sw_excludes_pp_and_pvz(self):
     points = [
@@ -77,6 +77,18 @@ class ShippingPointsCatalogTests(SimpleTestCase):
     self.assertTrue(
       point_within_mkad_50km(
         {"city": "Москва", "name": "СЦ Внуково", "address": "Внуково"},
+      ),
+    )
+
+  def test_mkad_filter_keeps_sc_with_hub_name(self):
+    self.assertTrue(
+      point_within_mkad_50km(
+        {
+          "city": "",
+          "name": "Кавказский хаб",
+          "address": "грузовой въезд",
+          "officeType": "sc",
+        },
       ),
     )
 

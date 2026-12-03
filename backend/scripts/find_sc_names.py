@@ -49,7 +49,35 @@ for city in MKAD_50KM_QUERY_CITIES:
       )
 
 print(f"\nfound raw matches: {len(found)}")
-for city in ("Вёшки", "Вешки", "Лыткарино", "Котельники", "Реутов"):
+EXTRA_CITIES = (
+  "Вёшки",
+  "Вешки",
+  "Лыткарино",
+  "Котельники",
+  "Реутов",
+  "Электроугли",
+  "Люберцы",
+)
+for city in EXTRA_CITIES:
   raw = _fetch_city_shipping_points(client, city, (1, 3), sc_only=False)
   sc = _filter_sc_sw_points(raw)
   print(f"extra {city}: raw={len(raw)} sc={len(sc)}")
+  for p in sc:
+    name = (p.get("name") or "").lower()
+    if any(n.replace("ё", "е") in name for n in NEEDLES) or "хаб" in name:
+      print(
+        "  SC",
+        p.get("id"),
+        p.get("name"),
+        p.get("city"),
+        "mkad",
+        point_within_mkad_50km(p),
+      )
+
+print("\n--- all SC names containing hub/dacha/vesh/kavkaz (any city) ---")
+for city in (*MKAD_50KM_QUERY_CITIES, *EXTRA_CITIES):
+  raw = _fetch_city_shipping_points(client, city, (1, 3), sc_only=False)
+  for p in _filter_sc_sw_points(raw):
+    h = " ".join(str(p.get(k) or "") for k in ("name", "city", "address")).lower().replace("ё", "е")
+    if any(k in h for k in ("кавказ", "белая", "вешк", "хаб", "дача")):
+      print(city, p.get("id"), p.get("name"), "|", p.get("city"))

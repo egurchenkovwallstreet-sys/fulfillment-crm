@@ -23,9 +23,11 @@ MKAD_BOOTSTRAP_QUERY_CITIES: tuple[str, ...] = (
   "Москва",
   "Химки",
   "Мытищи",
+  "Вёшки",
   "Люберцы",
   "Балашиха",
   "Подольск",
+  "Котельники",
 )
 
 MKAD_50KM_QUERY_CITIES: tuple[str, ...] = _dedupe_cities((
@@ -73,7 +75,25 @@ MKAD_50KM_QUERY_CITIES: tuple[str, ...] = _dedupe_cities((
   "Бронницы",
   "Малаховка",
   "Сходня",
+  "Вёшки",
+  "Вешки",
+  "Липкинское",
+  "Электроугли",
+  "Белые Столбы",
 ))
+
+# Известные СЦ фулфилмента — допуск по названию, если WB вернул «чужой» city.
+MKAD_SC_NAME_HINTS: tuple[str, ...] = (
+  "кавказск",
+  "белая дача",
+  "белые столбы",
+  "вешк",
+  "липкин",
+  "софьино",
+  "коледино",
+  "внуков",
+  "подольск",
+)
 
 # Обратная совместимость импортов.
 MOSCOW_REGION_50KM_CITIES = MKAD_50KM_QUERY_CITIES
@@ -163,6 +183,20 @@ def point_within_mkad_50km(point: dict) -> bool:
   for token in MKAD_OUTSIDE_TOKENS:
     if _token_in_haystack(haystack, token):
       return False
+
+  office = _normalize_haystack(point.get("officeType"))
+  if office in ("sc", "pp", "pvz", "ppl"):
+    if any(hint in haystack for hint in MKAD_SC_NAME_HINTS):
+      return True
+    # Ответ WB по city уже привязан к городу запроса — не режем нестандартные названия.
+    if office == "sc":
+      return True
+    for token in MKAD_MATCH_TOKENS:
+      if token and token in haystack:
+        return True
+    if "москов" in haystack:
+      return True
+
   if (
     haystack.startswith("москва")
     or ", москва" in f" {haystack} "
