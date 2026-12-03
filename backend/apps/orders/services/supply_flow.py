@@ -552,6 +552,7 @@ def fetch_moscow_region_sc_shipping_points(
   wb_supply_id: str | None = None,
   force_refresh: bool = False,
   cache_only: bool = False,
+  bootstrap_only: bool = False,
 ) -> tuple[list[dict], list[dict], int]:
   """СЦ и склады WB: Москва и МО ~50 км — только ответ API селлера."""
   try:
@@ -561,6 +562,7 @@ def fetch_moscow_region_sc_shipping_points(
       wb_supply_id=wb_supply_id,
       force_refresh=force_refresh,
       cache_only=cache_only,
+      bootstrap_only=bootstrap_only,
     )
   except ValueError as exc:
     _shipping_points_no_fulfillment(exc)
