@@ -430,7 +430,7 @@ def refresh_all_admin_billing_caches():
   return {"jobs": len(results), "results": results}
 
 
-@shared_task(queue="sync", bind=True, max_retries=2, default_retry_delay=30)
+@shared_task(queue="default", bind=True, max_retries=2, default_retry_delay=30)
 def prefetch_seller_shipping_points_task(
   self,
   seller_id: int,

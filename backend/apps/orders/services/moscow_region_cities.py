@@ -18,6 +18,16 @@ def _normalize_haystack(value: object) -> str:
 
 
 # WB API: только city — обходим ближний пояс МКАД (без «Московская область» целиком).
+# Быстрый ответ в HTTP, пока полный кэш строится в Celery (~1 мин).
+MKAD_BOOTSTRAP_QUERY_CITIES: tuple[str, ...] = (
+  "Москва",
+  "Химки",
+  "Мытищи",
+  "Люберцы",
+  "Балашиха",
+  "Подольск",
+)
+
 MKAD_50KM_QUERY_CITIES: tuple[str, ...] = _dedupe_cities((
   "Москва",
   "Химки",
@@ -95,7 +105,7 @@ MKAD_OUTSIDE_TOKENS: tuple[str, ...] = (
   "павловский посад",
   "электрогорск",
   "шатура",
-  "руз",
+  "руза",
   "звенигород",
   "тула",
   "рязань",
@@ -116,7 +126,6 @@ MKAD_OUTSIDE_TOKENS: tuple[str, ...] = (
   "уфа",
   "пермь",
   "красноярск",
-  "воронеж",
   "белгород",
   "тамбов",
   "пенза",
@@ -124,6 +133,21 @@ MKAD_OUTSIDE_TOKENS: tuple[str, ...] = (
   "челябинск",
   "омск",
 )
+
+
+def _token_in_haystack(haystack: str, token: str) -> bool:
+  """Слово целиком — не «грузовой» из-за «руз» и т.п."""
+  if not token or not haystack:
+    return False
+  padded = f" {haystack} "
+  needle = f" {token} "
+  if needle in padded:
+    return True
+  if haystack.startswith(f"{token} ") or haystack.endswith(f" {token}"):
+    return True
+  if haystack == token:
+    return True
+  return False
 
 
 def point_within_mkad_50km(point: dict) -> bool:
@@ -137,7 +161,7 @@ def point_within_mkad_50km(point: dict) -> bool:
   if not haystack:
     return False
   for token in MKAD_OUTSIDE_TOKENS:
-    if token in haystack:
+    if _token_in_haystack(haystack, token):
       return False
   if (
     haystack.startswith("москва")

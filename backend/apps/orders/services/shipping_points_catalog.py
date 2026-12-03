@@ -10,6 +10,7 @@ from django.utils import timezone
 from apps.integrations.wb_client import WBApiError
 from apps.orders.services.moscow_region_cities import (
   MKAD_50KM_QUERY_CITIES,
+  MKAD_BOOTSTRAP_QUERY_CITIES,
   point_within_mkad_50km,
 )
 from apps.sellers.models import Seller
@@ -17,7 +18,7 @@ from apps.sellers.models import Seller
 logger = logging.getLogger(__name__)
 
 SC_LIST_CARGO_TYPES: tuple[int, ...] = (1, 3)
-SHIPPING_POINTS_CACHE_VERSION = "v14"
+SHIPPING_POINTS_CACHE_VERSION = "v15"
 SHIPPING_PREFETCH_NEAR_DONE_THRESHOLD = 10
 SHIPPING_PREFETCH_DEBOUNCE_SEC = 300
 SHIPPING_SUPPLY_PREFETCH_FLAG_TTL = 900
@@ -284,6 +285,7 @@ def fetch_moscow_region_sc_shipping_points(
   wb_supply_id: str | None = None,
   force_refresh: bool = False,
   cache_only: bool = False,
+  bootstrap_only: bool = False,
 ) -> tuple[list[dict], list[dict], int]:
   """СЦ и ПВЗ WB: радиус ~50 км от МКАД (не вся Россия)."""
   from apps.orders.services.assembly import _get_client
@@ -321,7 +323,8 @@ def fetch_moscow_region_sc_shipping_points(
   )
 
   merged: dict[int, dict] = {}
-  for fetch_city in MKAD_50KM_QUERY_CITIES:
+  city_list = MKAD_BOOTSTRAP_QUERY_CITIES if bootstrap_only else MKAD_50KM_QUERY_CITIES
+  for fetch_city in city_list:
     for point in _fetch_city_shipping_points(
       client,
       fetch_city,
@@ -402,6 +405,7 @@ def fetch_mkad_50km_sc_shipping_points(
   wb_supply_id: str | None = None,
   force_refresh: bool = False,
   cache_only: bool = False,
+  bootstrap_only: bool = False,
 ) -> tuple[list[dict], list[dict], int]:
   """Пункты СЦ/ПВЗ в радиусе ~50 км от МКАД (scope all_sc в API)."""
   return fetch_moscow_region_sc_shipping_points(
@@ -410,6 +414,7 @@ def fetch_mkad_50km_sc_shipping_points(
     wb_supply_id=wb_supply_id,
     force_refresh=force_refresh,
     cache_only=cache_only,
+    bootstrap_only=bootstrap_only,
   )
 
 
@@ -420,6 +425,7 @@ def fetch_all_russia_sc_shipping_points(
   wb_supply_id: str | None = None,
   force_refresh: bool = False,
   cache_only: bool = False,
+  bootstrap_only: bool = False,
 ) -> tuple[list[dict], list[dict], int]:
   """Устаревшее имя — только МКАД + 50 км, не Россия."""
   return fetch_mkad_50km_sc_shipping_points(
@@ -428,4 +434,5 @@ def fetch_all_russia_sc_shipping_points(
     wb_supply_id=wb_supply_id,
     force_refresh=force_refresh,
     cache_only=cache_only,
+    bootstrap_only=bootstrap_only,
   )

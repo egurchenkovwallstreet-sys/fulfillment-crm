@@ -1419,6 +1419,15 @@ class AssemblyShippingPointsView(APIView):
         )
         city = "МКАД + 50 км"
         from_cache = bool(sc_points or pp_points)
+        if not sc_points and not pp_points:
+          sc_points, pp_points, resolved_cargo = fetch_all_russia_sc_shipping_points(
+            seller,
+            cargo_type=cargo_type,
+            wb_supply_id=wb_supply_id,
+            cache_only=False,
+            bootstrap_only=True,
+            force_refresh=False,
+          )
         if force_refresh or (not sc_points and not pp_points):
           schedule_shipping_points_prefetch(
             seller,

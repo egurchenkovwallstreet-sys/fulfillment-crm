@@ -612,7 +612,7 @@ def prefetch_seller_shipping_points_sync(
   seller = Seller.objects.filter(pk=seller_id, is_active=True).first()
   if not seller or not seller.wb_api_token_encrypted:
     return {"success": False, "detail": "seller_or_token_missing"}
-  sc_points, _pp_points, resolved_cargo = fetch_moscow_region_sc_shipping_points(
+  sc_points, pp_points, resolved_cargo = fetch_moscow_region_sc_shipping_points(
     seller,
     wb_supply_id=wb_supply_id,
     force_refresh=force_refresh,
@@ -623,7 +623,7 @@ def prefetch_seller_shipping_points_sync(
     "wb_supply_id": wb_supply_id or "",
     "cargo_type": resolved_cargo,
     "sc_count": len(sc_points),
-    "pp_count": 0,
+    "pp_count": len(pp_points),
   }
 
 
@@ -740,6 +740,7 @@ def fetch_all_russia_sc_shipping_points(
   wb_supply_id: str | None = None,
   force_refresh: bool = False,
   cache_only: bool = False,
+  bootstrap_only: bool = False,
 ) -> tuple[list[dict], list[dict], int]:
   """Обратная совместимость scope=all_sc → МКАД + 50 км (не вся Россия)."""
   return fetch_moscow_region_sc_shipping_points(
@@ -748,6 +749,7 @@ def fetch_all_russia_sc_shipping_points(
     wb_supply_id=wb_supply_id,
     force_refresh=force_refresh,
     cache_only=cache_only,
+    bootstrap_only=bootstrap_only,
   )
 
 
