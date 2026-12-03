@@ -343,7 +343,9 @@ def fetch_moscow_region_sc_shipping_points(
 
   merged: dict[int, dict] = {}
   city_list = MKAD_BOOTSTRAP_QUERY_CITIES if bootstrap_only else MKAD_50KM_QUERY_CITIES
-  for fetch_city in city_list:
+  # СЦ вроде «Белая Дача», «Кавказский …», Вёшки WB чаще отдаёт по отдельным city.
+  ensure_cities = ("Москва", "Вёшки", "Котельники")
+  for fetch_city in dict.fromkeys((*ensure_cities, *city_list)):
     for point in _fetch_city_shipping_points(
       client,
       fetch_city,
