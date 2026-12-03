@@ -18,7 +18,7 @@ from apps.sellers.models import Seller
 logger = logging.getLogger(__name__)
 
 SC_LIST_CARGO_TYPES: tuple[int, ...] = (1, 3)
-SHIPPING_POINTS_CACHE_VERSION = "v16"
+SHIPPING_POINTS_CACHE_VERSION = "v17"
 SHIPPING_PREFETCH_NEAR_DONE_THRESHOLD = 10
 SHIPPING_PREFETCH_DEBOUNCE_SEC = 300
 SHIPPING_SUPPLY_PREFETCH_FLAG_TTL = 900
@@ -75,6 +75,12 @@ def _filter_points_for_cargo(points: list[dict], cargo_type: int) -> list[dict]:
     point for point in points
     if _point_supports_any_cargo(point, (int(cargo_type),))
   ]
+
+
+def _filter_sc_points_for_catalog(points: list[dict]) -> list[dict]:
+  """СЦ в модалке: и МГТ, и КГТ — иначе пропадают хабы только с cargoTypes [3]."""
+  sc = _sort_sc_points(_filter_sc_sw_points(points))
+  return [point for point in sc if _point_supports_any_cargo(point, SC_LIST_CARGO_TYPES)]
 
 
 def _union_shipping_point(left: dict, right: dict) -> dict:
@@ -141,6 +147,19 @@ def _shipping_point_zone_label(point: dict) -> str:
   return ""
 
 
+def _is_priority_sc_point(point: dict) -> bool:
+  haystack = _point_haystack(point)
+  return any(
+    token in haystack
+    for token in (
+      "кавказ",
+      "белая дача",
+      "вешк",
+      "липкин",
+    )
+  )
+
+
 def serialize_shipping_point_for_api(point: dict) -> dict:
   cargo_types = point.get("cargoTypes") or []
   return {
@@ -151,7 +170,7 @@ def serialize_shipping_point_for_api(point: dict) -> dict:
     "officeType": str(point.get("officeType") or ""),
     "cargoTypes": [int(item) for item in cargo_types],
     "zone_label": _shipping_point_zone_label(point),
-    "is_pinned": False,
+    "is_pinned": _is_priority_sc_point(point),
   }
 
 
@@ -308,7 +327,7 @@ def fetch_moscow_region_sc_shipping_points(
     )
     if bundle:
       sc_cached, pp_cached = bundle
-      filtered_sc = _filter_points_for_cargo(sc_cached, resolved_cargo)
+      filtered_sc = _filter_sc_points_for_catalog(sc_cached)
       filtered_pp = _filter_points_for_cargo(pp_cached, resolved_cargo)
       if filtered_sc or filtered_pp:
         return filtered_sc, filtered_pp, resolved_cargo
@@ -344,10 +363,7 @@ def fetch_moscow_region_sc_shipping_points(
     point for point in merged.values()
     if point_within_mkad_50km(point)
   ]
-  sc_points = _filter_points_for_cargo(
-    _sort_sc_points(_filter_sc_sw_points(all_merged)),
-    resolved_cargo,
-  )
+  sc_points = _filter_sc_points_for_catalog(all_merged)
   pp_points = _filter_points_for_cargo(
     _sort_sc_points(_filter_pp_points(all_merged)),
     resolved_cargo,

@@ -8,6 +8,7 @@ from apps.orders.services.shipping_points_catalog import (
   SC_LIST_CARGO_TYPES,
   SHIPPING_POINTS_CACHE_VERSION,
   _filter_points_for_cargo,
+  _filter_sc_points_for_catalog,
   _filter_sc_sw_points,
   _is_sc_office_type,
   _point_supports_any_cargo,
@@ -24,7 +25,7 @@ class ShippingPointsCatalogTests(SimpleTestCase):
     self.assertEqual(SC_LIST_CARGO_TYPES, (1, 3))
 
   def test_supply_flow_reexports_cache_version(self):
-    self.assertEqual(supply_flow.SHIPPING_POINTS_CACHE_VERSION, "v16")
+    self.assertEqual(supply_flow.SHIPPING_POINTS_CACHE_VERSION, "v17")
 
   def test_filter_sc_sw_excludes_pp_and_pvz(self):
     points = [
@@ -45,6 +46,15 @@ class ShippingPointsCatalogTests(SimpleTestCase):
     point = {"cargoTypes": [1]}
     self.assertTrue(_point_supports_any_cargo(point, (1, 3)))
     self.assertFalse(_point_supports_any_cargo(point, (3,)))
+
+  def test_sc_catalog_includes_kgt_only_hubs(self):
+    points = [
+      {"id": 1, "officeType": "sc", "cargoTypes": [3], "name": "Кавказский хаб"},
+      {"id": 2, "officeType": "sc", "cargoTypes": [1], "name": "СЦ МГТ"},
+      {"id": 3, "officeType": "pp", "cargoTypes": [1]},
+    ]
+    catalog_sc = _filter_sc_points_for_catalog(points)
+    self.assertEqual({p["id"] for p in catalog_sc}, {1, 2})
 
   def test_filter_points_for_cargo(self):
     points = [
