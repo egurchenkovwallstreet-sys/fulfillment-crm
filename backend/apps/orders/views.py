@@ -1406,28 +1406,25 @@ class AssemblyShippingPointsView(APIView):
     wb_supply_id = (request.query_params.get("wb_supply_id") or "").strip() or None
     cargo_type = int(cargo_type_raw) if cargo_type_raw else None
     force_refresh = request.query_params.get("refresh") in ("1", "true", "yes")
-    cache_only = not force_refresh
 
     try:
       if scope == "all_sc":
+        # Только Redis-кэш: полный обход городов WB в HTTP-запросе давал 120s+ и 504.
         sc_points, pp_points, resolved_cargo = fetch_all_russia_sc_shipping_points(
           seller,
           cargo_type=cargo_type,
           wb_supply_id=wb_supply_id,
-          cache_only=cache_only,
-          force_refresh=force_refresh,
+          cache_only=True,
+          force_refresh=False,
         )
         city = "Москва и Московская область"
-        from_cache = cache_only and bool(sc_points)
-        if not sc_points and cache_only:
-          sc_points, pp_points, resolved_cargo = fetch_all_russia_sc_shipping_points(
+        from_cache = bool(sc_points or pp_points)
+        if force_refresh or (not sc_points and not pp_points):
+          schedule_shipping_points_prefetch(
             seller,
-            cargo_type=cargo_type,
             wb_supply_id=wb_supply_id,
-            cache_only=False,
-            force_refresh=False,
+            force_refresh=force_refresh,
           )
-          from_cache = False
       else:
         sc_points, pp_points, resolved_cargo = fetch_seller_shipping_points(
           seller,
