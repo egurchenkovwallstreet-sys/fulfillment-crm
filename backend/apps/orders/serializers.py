@@ -689,6 +689,9 @@ class SupplySerializer(serializers.ModelSerializer):
       "wb_supply_id",
       "wb_warehouse_id",
       "warehouse_name",
+      "wb_shipping_point_id",
+      "wb_shipping_point_name",
+      "wb_shipping_date",
       "status",
       "status_display",
       "orders_count",
@@ -748,6 +751,7 @@ class SupplySerializer(serializers.ModelSerializer):
 
 class DeliverySupplySerializer(serializers.ModelSerializer):
   orders_count = serializers.IntegerField(read_only=True, required=False, default=0)
+  warehouse_name = serializers.SerializerMethodField()
 
   class Meta:
     model = Supply
@@ -755,10 +759,17 @@ class DeliverySupplySerializer(serializers.ModelSerializer):
       "id",
       "wb_supply_id",
       "wb_warehouse_id",
+      "warehouse_name",
+      "wb_shipping_point_id",
+      "wb_shipping_point_name",
+      "wb_shipping_date",
       "orders_count",
       "supply_barcode_printed",
       "created_at",
     )
+
+  def get_warehouse_name(self, obj):
+    return SupplySerializer(context=self.context).get_warehouse_name(obj)
 
 
 class SupplyBulkDeliverSerializer(serializers.Serializer):

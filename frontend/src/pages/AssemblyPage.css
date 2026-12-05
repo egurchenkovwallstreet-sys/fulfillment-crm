@@ -499,6 +499,11 @@
   font-size: 0.9rem;
 }
 
+.assembly-supply-shipping-point {
+  color: #0f766e;
+  font-weight: 600;
+}
+
 .assembly-supply-group-header__actions {
   margin-left: auto;
   display: flex;

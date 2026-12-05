@@ -71,6 +71,9 @@ export interface AssemblySupply {
   wb_supply_id: string
   wb_warehouse_id: number | null
   warehouse_name: string
+  wb_shipping_point_id?: number | null
+  wb_shipping_point_name?: string | null
+  wb_shipping_date?: string | null
   status: string
   status_display: string
   orders_count: number

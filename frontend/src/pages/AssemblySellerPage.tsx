@@ -3770,7 +3770,16 @@ function WbAssemblySellerPage() {
                                 )}
                                 <span className="assembly-supply-group-header__meta">
                                   {' · '}
+                                  FBS:{' '}
                                   {supply.warehouse_name || `Склад #${supply.wb_warehouse_id ?? '—'}`}
+                                  {supply.wb_shipping_point_name ? (
+                                    <>
+                                      {' · '}
+                                      <span className="assembly-supply-shipping-point">
+                                        Отгрузка: {supply.wb_shipping_point_name}
+                                      </span>
+                                    </>
+                                  ) : null}
                                   {' · '}
                                   {supply.orders_count} зак.
                                   {stage === 'confirm' && (
