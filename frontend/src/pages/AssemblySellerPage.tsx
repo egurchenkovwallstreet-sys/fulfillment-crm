@@ -1879,8 +1879,13 @@ function WbAssemblySellerPage() {
     )
   }
 
+  type SupplyBarcodeDeliverySource = Pick<
+    SendToDeliveryResult,
+    'supply_barcode_file' | 'supply_id' | 'supply_barcode_error' | 'wb_supply_id'
+  >
+
   async function resolveSupplyBarcodeFile(
-    result: SendToDeliveryResult,
+    result: SupplyBarcodeDeliverySource,
   ): Promise<{ file: string; error?: string }> {
     if (result.supply_barcode_file) {
       return { file: result.supply_barcode_file }
@@ -1911,10 +1916,7 @@ function WbAssemblySellerPage() {
   }
 
   async function printSupplyBarcodeAfterDelivery(
-    result: Pick<
-      SendToDeliveryResult,
-      'supply_barcode_file' | 'supply_id' | 'supply_barcode_error' | 'wb_supply_id'
-    >,
+    result: SupplyBarcodeDeliverySource,
     printWin: Window | null,
   ): Promise<{ channel?: PrintChannel; error?: string }> {
     setPrintHolderMessage(printWin, 'Загрузка QR поставки…')
