@@ -183,9 +183,14 @@ export function DeliveryDestinationModal({
         setPointsError('')
       }
       try {
+        if (!wbSupplyId?.trim()) {
+          setPointsError('Не указана поставка WB — откройте «В доставку» из карточки поставки.')
+          return false
+        }
         const result = await fetchShippingPoints(sellerId, {
           scope: 'all_sc',
           wb_supply_id: wbSupplyId,
+          shipping_date: formatShippingDate(dateOffset),
           refresh: options?.refresh,
         })
         const loadedSc = result.shipping_points_sc ?? result.shipping_points ?? []
@@ -240,7 +245,7 @@ export function DeliveryDestinationModal({
         }
       }
     },
-    [sellerId, wbSupplyId, saved.shippingPointId, clearPollTimer, destinationTab],
+    [sellerId, wbSupplyId, saved.shippingPointId, clearPollTimer, destinationTab, dateOffset],
   )
 
   useEffect(() => {

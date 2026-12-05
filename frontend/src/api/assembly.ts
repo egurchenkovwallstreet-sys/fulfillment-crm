@@ -659,6 +659,7 @@ export function fetchShippingPoints(
     scope?: 'all_sc' | 'city'
     cargo_type?: number
     wb_supply_id?: string
+    shipping_date?: string
     refresh?: boolean
   },
 ) {
@@ -670,6 +671,7 @@ export function fetchShippingPoints(
   }
   if (params.cargo_type != null) qs.set('cargo_type', String(params.cargo_type))
   if (params.wb_supply_id) qs.set('wb_supply_id', params.wb_supply_id)
+  if (params.shipping_date) qs.set('shipping_date', params.shipping_date)
   if (params.refresh) qs.set('refresh', '1')
   return apiFetch<ShippingPointsResult>(
     `/api/orders/assembly/sellers/${sellerId}/shipping-points/?${qs.toString()}`,

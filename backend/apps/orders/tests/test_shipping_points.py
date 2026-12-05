@@ -25,7 +25,7 @@ class ShippingPointsCatalogTests(SimpleTestCase):
     self.assertEqual(SC_LIST_CARGO_TYPES, (1, 3))
 
   def test_supply_flow_reexports_cache_version(self):
-    self.assertEqual(supply_flow.SHIPPING_POINTS_CACHE_VERSION, "v17")
+    self.assertEqual(supply_flow.SHIPPING_POINTS_CACHE_VERSION, "v18")
 
   def test_filter_sc_sw_excludes_pp_and_pvz(self):
     points = [

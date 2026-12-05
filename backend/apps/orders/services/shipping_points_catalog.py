@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import time
+from datetime import date
 
 from django.core.cache import cache
 from django.utils import timezone
@@ -18,7 +19,7 @@ from apps.sellers.models import Seller
 logger = logging.getLogger(__name__)
 
 SC_LIST_CARGO_TYPES: tuple[int, ...] = (1, 3)
-SHIPPING_POINTS_CACHE_VERSION = "v17"
+SHIPPING_POINTS_CACHE_VERSION = "v18"
 SHIPPING_PREFETCH_NEAR_DONE_THRESHOLD = 10
 SHIPPING_PREFETCH_DEBOUNCE_SEC = 300
 SHIPPING_SUPPLY_PREFETCH_FLAG_TTL = 900
@@ -100,26 +101,44 @@ def _union_shipping_point(left: dict, right: dict) -> dict:
 def _fetch_city_shipping_points(
   client,
   city: str,
-  cargo_types: tuple[int, ...],
   *,
-  sc_only: bool = True,
+  wb_supply_id: str,
+  shipping_date: date,
+  include_pp: bool = True,
 ) -> list[dict]:
+  office_type = "sc,pp" if include_pp else "sc"
+  try:
+    batch = client.fetch_supply_shipping_points(
+      wb_supply_id,
+      city=city,
+      office_type=office_type,
+      shipping_dt=shipping_date.isoformat(),
+    )
+  except WBApiError as exc:
+    if exc.status_code in (404, 409):
+      logger.info(
+        "WB shipping-points skip city=%s supply=%s: %s",
+        city,
+        wb_supply_id,
+        exc,
+      )
+      return []
+    logger.warning(
+      "WB shipping-points failed city=%s supply=%s: %s",
+      city,
+      wb_supply_id,
+      exc,
+    )
+    raise
   merged: dict[int, dict] = {}
-  for cargo_type in cargo_types:
-    try:
-      batch = client.fetch_shipping_points(city, cargo_type)
-    except WBApiError:
+  for point in batch:
+    if not isinstance(point, dict) or point.get("id") is None:
       continue
-    for point in batch:
-      if not isinstance(point, dict) or point.get("id") is None:
-        continue
-      if sc_only and not _is_sc_office_type(point):
-        continue
-      point_id = int(point["id"])
-      if point_id in merged:
-        merged[point_id] = _union_shipping_point(merged[point_id], point)
-      else:
-        merged[point_id] = dict(point)
+    point_id = int(point["id"])
+    if point_id in merged:
+      merged[point_id] = _union_shipping_point(merged[point_id], point)
+    else:
+      merged[point_id] = dict(point)
   return list(merged.values())
 
 
@@ -292,8 +311,9 @@ def read_cached_shipping_points_bundle(
         continue
       sc_cached = cached.get("sc")
       pp_cached = cached.get("pp")
-      if isinstance(sc_cached, list) and sc_cached:
-        return sc_cached, pp_cached if isinstance(pp_cached, list) else []
+      if isinstance(sc_cached, list) and isinstance(pp_cached, list):
+        if sc_cached or pp_cached:
+          return sc_cached, pp_cached
   return None
 
 
@@ -305,6 +325,7 @@ def fetch_moscow_region_sc_shipping_points(
   force_refresh: bool = False,
   cache_only: bool = False,
   bootstrap_only: bool = False,
+  shipping_date: date | None = None,
 ) -> tuple[list[dict], list[dict], int]:
   """СЦ и ПВЗ WB: радиус ~50 км от МКАД (не вся Россия)."""
   from apps.orders.services.assembly import _get_client
@@ -312,6 +333,11 @@ def fetch_moscow_region_sc_shipping_points(
   if not seller.fulfillment_id:
     raise ValueError("no_fulfillment")
 
+  wb_supply_id = str(wb_supply_id or "").strip()
+  if not wb_supply_id:
+    raise ValueError("wb_supply_id_required")
+
+  ship_date = shipping_date or date.today()
   client = _get_client(seller)
   resolved_cargo = resolve_shipping_cargo_type(
     client,
@@ -349,11 +375,10 @@ def fetch_moscow_region_sc_shipping_points(
     for point in _fetch_city_shipping_points(
       client,
       fetch_city,
-      SC_LIST_CARGO_TYPES,
-      sc_only=False,
+      wb_supply_id=wb_supply_id,
+      shipping_date=ship_date,
+      include_pp=True,
     ):
-      if not _point_supports_any_cargo(point, SC_LIST_CARGO_TYPES):
-        continue
       point_id = int(point["id"])
       if point_id in merged:
         merged[point_id] = _union_shipping_point(merged[point_id], point)
@@ -410,7 +435,16 @@ def fetch_seller_shipping_points(
     cargo_type=cargo_type,
     wb_supply_id=wb_supply_id,
   )
-  points = _fetch_city_shipping_points(client, city, SC_LIST_CARGO_TYPES)
+  wb_supply_id = str(wb_supply_id or "").strip()
+  if not wb_supply_id:
+    raise ValueError("wb_supply_id_required")
+  points = _fetch_city_shipping_points(
+    client,
+    city,
+    wb_supply_id=wb_supply_id,
+    shipping_date=date.today(),
+    include_pp=False,
+  )
   points = [point for point in points if point_within_mkad_50km(point)]
   sc_points = _sort_sc_points(_filter_sc_sw_points(points))
   return sc_points, [], resolved_cargo
@@ -424,6 +458,7 @@ def fetch_mkad_50km_sc_shipping_points(
   force_refresh: bool = False,
   cache_only: bool = False,
   bootstrap_only: bool = False,
+  shipping_date: date | None = None,
 ) -> tuple[list[dict], list[dict], int]:
   """Пункты СЦ/ПВЗ в радиусе ~50 км от МКАД (scope all_sc в API)."""
   return fetch_moscow_region_sc_shipping_points(
@@ -433,6 +468,7 @@ def fetch_mkad_50km_sc_shipping_points(
     force_refresh=force_refresh,
     cache_only=cache_only,
     bootstrap_only=bootstrap_only,
+    shipping_date=shipping_date,
   )
 
 
@@ -444,6 +480,7 @@ def fetch_all_russia_sc_shipping_points(
   force_refresh: bool = False,
   cache_only: bool = False,
   bootstrap_only: bool = False,
+  shipping_date: date | None = None,
 ) -> tuple[list[dict], list[dict], int]:
   """Устаревшее имя — только МКАД + 50 км, не Россия."""
   return fetch_mkad_50km_sc_shipping_points(
@@ -453,4 +490,5 @@ def fetch_all_russia_sc_shipping_points(
     force_refresh=force_refresh,
     cache_only=cache_only,
     bootstrap_only=bootstrap_only,
+    shipping_date=shipping_date,
   )

@@ -1406,6 +1406,23 @@ class AssemblyShippingPointsView(APIView):
     wb_supply_id = (request.query_params.get("wb_supply_id") or "").strip() or None
     cargo_type = int(cargo_type_raw) if cargo_type_raw else None
     force_refresh = request.query_params.get("refresh") in ("1", "true", "yes")
+    from datetime import date as date_cls
+
+    shipping_date = date_cls.today()
+    shipping_date_raw = (request.query_params.get("shipping_date") or "").strip()
+    if shipping_date_raw:
+      try:
+        shipping_date = date_cls.fromisoformat(shipping_date_raw[:10])
+      except ValueError:
+        pass
+
+    if scope == "all_sc" and not wb_supply_id:
+      return _assembly_error_response(
+        SupplyFlowError(
+          "Для пунктов отгрузки укажите поставку WB (откройте «В доставку» из карточки поставки).",
+          code="wb_supply_required",
+        ),
+      )
 
     try:
       if scope == "all_sc":
@@ -1416,6 +1433,7 @@ class AssemblyShippingPointsView(APIView):
           wb_supply_id=wb_supply_id,
           cache_only=True,
           force_refresh=False,
+          shipping_date=shipping_date,
         )
         city = "МКАД + 50 км"
         from_cache = bool(sc_points or pp_points)
@@ -1427,6 +1445,7 @@ class AssemblyShippingPointsView(APIView):
             cache_only=False,
             bootstrap_only=True,
             force_refresh=False,
+            shipping_date=shipping_date,
           )
         if force_refresh or (not sc_points and not pp_points):
           schedule_shipping_points_prefetch(

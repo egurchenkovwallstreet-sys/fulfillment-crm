@@ -585,11 +585,38 @@ class WBClient:
     return payload if isinstance(payload, dict) else {}
 
   def fetch_shipping_points(self, city: str, cargo_type: int) -> list[dict]:
-    """GET /api/marketplace/v3/fbs/shipping-points — пункты отгрузки FBS."""
+    """Устаревший метод WB (отключён с 20.11.2026). Используйте fetch_supply_shipping_points."""
     payload = self._request(
       "GET",
       "/api/marketplace/v3/fbs/shipping-points",
       params={"city": city, "cargoType": cargo_type},
+    )
+    if isinstance(payload, dict):
+      return payload.get("shippingPoints") or []
+    return []
+
+  def fetch_supply_shipping_points(
+    self,
+    supply_id: str,
+    *,
+    city: str,
+    office_type: str,
+    shipping_dt: str | None = None,
+  ) -> list[dict]:
+    """GET /api/marketplace/v3/fbs/supplies/{supplyId}/shipping-points (с 10.2025)."""
+    supply_id = str(supply_id or "").strip()
+    if not supply_id:
+      raise WBApiError("Не указан ID поставки WB", status_code=400, code="no_supply")
+    params: dict[str, str] = {
+      "city": city,
+      "officeType": office_type,
+    }
+    if shipping_dt:
+      params["shippingDt"] = shipping_dt
+    payload = self._request(
+      "GET",
+      f"/api/marketplace/v3/fbs/supplies/{supply_id}/shipping-points",
+      params=params,
     )
     if isinstance(payload, dict):
       return payload.get("shippingPoints") or []

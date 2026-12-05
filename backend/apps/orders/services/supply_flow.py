@@ -520,6 +520,11 @@ def _reference_wb_seller_for_fulfillment(user) -> Seller:
 def _shipping_points_no_fulfillment(exc: ValueError) -> None:
   if str(exc) == "no_fulfillment":
     raise SupplyFlowError("У селлера не указан фулфилмент", code="no_fulfillment") from exc
+  if str(exc) == "wb_supply_id_required":
+    raise SupplyFlowError(
+      "Для списка пунктов отгрузки нужна поставка WB.",
+      code="wb_supply_required",
+    ) from exc
   raise exc
 
 
@@ -553,6 +558,7 @@ def fetch_moscow_region_sc_shipping_points(
   force_refresh: bool = False,
   cache_only: bool = False,
   bootstrap_only: bool = False,
+  shipping_date=None,
 ) -> tuple[list[dict], list[dict], int]:
   """СЦ и склады WB: Москва и МО ~50 км — только ответ API селлера."""
   try:
@@ -563,6 +569,7 @@ def fetch_moscow_region_sc_shipping_points(
       force_refresh=force_refresh,
       cache_only=cache_only,
       bootstrap_only=bootstrap_only,
+      shipping_date=shipping_date,
     )
   except ValueError as exc:
     _shipping_points_no_fulfillment(exc)
@@ -614,9 +621,21 @@ def prefetch_seller_shipping_points_sync(
   seller = Seller.objects.filter(pk=seller_id, is_active=True).first()
   if not seller or not seller.wb_api_token_encrypted:
     return {"success": False, "detail": "seller_or_token_missing"}
+  supply_key = str(wb_supply_id or "").strip()
+  if not supply_key:
+    supply_key = (
+      Supply.objects.filter(seller=seller)
+      .exclude(wb_supply_id="")
+      .order_by("-updated_at")
+      .values_list("wb_supply_id", flat=True)
+      .first()
+      or ""
+    )
+  if not supply_key:
+    return {"success": False, "detail": "wb_supply_required"}
   sc_points, pp_points, resolved_cargo = fetch_moscow_region_sc_shipping_points(
     seller,
-    wb_supply_id=wb_supply_id,
+    wb_supply_id=supply_key,
     force_refresh=force_refresh,
   )
   return {
@@ -709,10 +728,26 @@ def fetch_fulfillment_shipping_points_catalog(
     and not force_refresh
   )
 
+  supply_key = str(wb_supply_id or "").strip()
+  if not supply_key:
+    supply_key = (
+      Supply.objects.filter(seller=reference)
+      .exclude(wb_supply_id="")
+      .order_by("-updated_at")
+      .values_list("wb_supply_id", flat=True)
+      .first()
+      or ""
+    )
+  if not supply_key:
+    raise SupplyFlowError(
+      "Нет поставки WB для запроса пунктов отгрузки.",
+      code="wb_supply_required",
+    )
+
   sc_points, _pp_points, resolved_cargo = fetch_moscow_region_sc_shipping_points(
     reference,
     cargo_type=cargo_type,
-    wb_supply_id=wb_supply_id,
+    wb_supply_id=supply_key,
     force_refresh=force_refresh,
   )
   cached_after = cache.get(cache_key)
@@ -743,6 +778,7 @@ def fetch_all_russia_sc_shipping_points(
   force_refresh: bool = False,
   cache_only: bool = False,
   bootstrap_only: bool = False,
+  shipping_date=None,
 ) -> tuple[list[dict], list[dict], int]:
   """Обратная совместимость scope=all_sc → МКАД + 50 км (не вся Россия)."""
   return fetch_moscow_region_sc_shipping_points(
@@ -752,6 +788,7 @@ def fetch_all_russia_sc_shipping_points(
     force_refresh=force_refresh,
     cache_only=cache_only,
     bootstrap_only=bootstrap_only,
+    shipping_date=shipping_date,
   )
 
 
