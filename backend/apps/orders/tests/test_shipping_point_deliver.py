@@ -42,6 +42,19 @@ class ShippingPointDeliverTests(TestCase):
   def test_extract_wb_shipping_point_id(self):
     self.assertEqual(extract_wb_shipping_point_id({"shippingPointId": 42}), 42)
 
+  def test_extract_ignores_destination_office(self):
+    """destinationOfficeId — склад FBS сборки, не пункт отгрузки."""
+    self.assertIsNone(
+      extract_wb_shipping_point_id({"destinationOfficeId": 50001}),
+    )
+    self.assertEqual(
+      extract_wb_shipping_point_id({
+        "destinationOfficeId": 50001,
+        "shippingPointId": 205228,
+      }),
+      205228,
+    )
+
   def test_rejects_serviced_warehouse_id(self):
     with self.assertRaises(SupplyFlowError) as ctx:
       validate_shipping_point_for_deliver(self.seller, 50001)

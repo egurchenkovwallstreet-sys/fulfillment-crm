@@ -1828,15 +1828,34 @@ function WbAssemblySellerPage() {
     })
   }
 
-  function findOrderWbSupplyId(order: AssemblyOrder): string | undefined {
+  function findSupplyForOrder(order: AssemblyOrder): AssemblySupply | undefined {
     const supplies = [
       ...(data?.active_supplies ?? []),
       ...(data?.delivery_supplies ?? []),
     ]
-    for (const supply of supplies) {
-      if ((supply.orders ?? []).some((item) => item.id === order.id)) {
-        return supply.wb_supply_id
-      }
+    return supplies.find((supply) =>
+      (supply.orders ?? []).some((item) => item.id === order.id),
+    )
+  }
+
+  function findOrderWbSupplyId(order: AssemblyOrder): string | undefined {
+    return findSupplyForOrder(order)?.wb_supply_id
+  }
+
+  function resolveWbSupplyIdForDelivery(orders: AssemblyOrder[]): string | undefined {
+    const wbIds = new Set<string>()
+    const supplyById = new Map<number, AssemblySupply>()
+    for (const order of orders) {
+      const supply = findSupplyForOrder(order)
+      if (supply?.wb_supply_id) wbIds.add(supply.wb_supply_id)
+      if (supply) supplyById.set(supply.id, supply)
+    }
+    if (wbIds.size === 1) return [...wbIds][0]
+    const active = data?.active_supplies ?? []
+    if (active.length === 1 && active[0].wb_supply_id) return active[0].wb_supply_id
+    const uniqueSupplies = [...supplyById.values()]
+    if (uniqueSupplies.length === 1 && uniqueSupplies[0].wb_supply_id) {
+      return uniqueSupplies[0].wb_supply_id
     }
     return undefined
   }
@@ -2164,11 +2183,12 @@ function WbAssemblySellerPage() {
       confirmLabel: 'Далее',
       onConfirm: () => {
         setModal(null)
+        const bulkWbSupplyId = resolveWbSupplyIdForDelivery(ready)
         openDeliveryModal(
           'Параметры отгрузки WB',
           `Пункт отгрузки и дата будут применены ко всем ${ready.length} заказам.\nДля ПВЗ надёжнее передавать поставку целиком — укажите короба по числу заказов в поставке.`,
           (shipping, printWin) => void runSendAllReadyToDelivery(ready, shipping, printWin),
-          undefined,
+          bulkWbSupplyId,
           ready.length,
         )
       },
@@ -2180,37 +2200,45 @@ function WbAssemblySellerPage() {
     shipping: DeliveryShippingParams,
     printWin: Window | null,
   ) {
-    if (!data) return
+    if (!data || !id) return
     setError('')
     setLoading(true)
     let delivered = 0
     const errors: string[] = []
-    const printedSupplyIds = new Set<string>()
-    const printedCargoSupplyIds = new Set<string>()
     const qrErrors: string[] = []
 
+    const suppliesToDeliver = new Map<number, AssemblySupply>()
     for (const order of ready) {
+      const supply = findSupplyForOrder(order)
+      if (supply) suppliesToDeliver.set(supply.id, supply)
+    }
+    if (suppliesToDeliver.size === 0) {
+      closePrintHolder(printWin)
+      noticeFail('Доставка', 'Не найдена поставка WB для готовых заказов')
+      setLoading(false)
+      return
+    }
+
+    const readyIds = new Set(ready.map((order) => order.id))
+    for (const supply of suppliesToDeliver.values()) {
+      const ordersInBatch =
+        (supply.orders ?? []).filter((order) => readyIds.has(order.id)).length || ready.length
       try {
-        const result = await sendOrderToDelivery(id, order.id, shipping)
-        delivered += 1
-        if (
-          result.wb_supply_id &&
-          result.cargo_stickers?.length &&
-          !printedCargoSupplyIds.has(result.wb_supply_id)
-        ) {
+        const result = await deliverSupply(supply.id, shipping)
+        delivered += ordersInBatch
+        if (result.cargo_stickers?.length) {
           await printCargoStickers(result.cargo_stickers, printWin)
-          printedCargoSupplyIds.add(result.wb_supply_id)
         }
-        if (result.wb_supply_id && !printedSupplyIds.has(result.wb_supply_id)) {
-          const printResult = await printSupplyBarcodeAfterDelivery(result, printWin)
-          if (printResult.channel) {
-            printedSupplyIds.add(result.wb_supply_id)
-          } else if (printResult.error) {
-            qrErrors.push(printResult.error)
-          }
+        const printResult = await printSupplyBarcodeAfterDelivery(result, printWin)
+        if (!printResult.channel && printResult.error) {
+          qrErrors.push(printResult.error)
         }
       } catch (err) {
-        errors.push(err instanceof Error ? err.message : `WB #${order.wb_order_id}`)
+        errors.push(
+          err instanceof Error
+            ? `Поставка ${supply.wb_supply_id}: ${err.message}`
+            : `Поставка ${supply.wb_supply_id}`,
+        )
       }
     }
 
@@ -2255,10 +2283,16 @@ function WbAssemblySellerPage() {
       } else {
         closePrintHolder(printWin)
       }
+      const shipLabel = result.shipping_point_name
+        ? `\nПункт отгрузки: ${result.shipping_point_name}`
+        : result.shipping_point_id
+          ? `\nПункт отгрузки WB #${result.shipping_point_id}`
+          : ''
       noticeOk(
-        options?.force
+        (options?.force
           ? `Поставка WB ${supply.wb_supply_id} принудительно передана в доставку`
-          : `Поставка WB ${supply.wb_supply_id} (${supply.warehouse_name}) передана в доставку`,
+          : `Поставка WB ${supply.wb_supply_id} передана в доставку`) +
+          `\nСклад FBS (сборка): ${supply.warehouse_name}${shipLabel}`,
         'Поставка',
       )
       setSelectedMoveIds(new Set())

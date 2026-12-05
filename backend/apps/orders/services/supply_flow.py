@@ -853,6 +853,7 @@ def _prepare_wb_supply_deliver(
     shipping_point_id,
     shipping_point_office_type=shipping_point_office_type,
     wb_supply_id=supply.wb_supply_id,
+    shipping_date=shipping_date,
     client=client,
   )
   try:
@@ -863,7 +864,13 @@ def _prepare_wb_supply_deliver(
   details = _unwrap_wb_supply_dict(raw if isinstance(raw, dict) else {})
   if _wb_supply_closed(details):
     wb_point = extract_wb_shipping_point_id(details)
-    if wb_point is not None and int(wb_point) != int(shipping_point_id):
+    if wb_point is None:
+      raise SupplyFlowError(
+        "Поставка уже передана в доставку в WB, но пункт отгрузки в ответе WB не указан. "
+        "Проверьте поставку в ЛК WB или обратитесь в поддержку WB.",
+        code="wb_shipping_locked",
+      )
+    if int(wb_point) != int(shipping_point_id):
       raise SupplyFlowError(
         "Поставка уже закрыта в WB на другой пункт отгрузки "
         f"(#{wb_point}, вы выбрали #{shipping_point_id}). "
