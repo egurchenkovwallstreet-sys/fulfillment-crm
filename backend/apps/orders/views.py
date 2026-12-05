@@ -1741,6 +1741,7 @@ class SupplyDeliverView(APIView):
       "success": True,
       "message": "Поставка передана в доставку",
       "wb_supply_id": result.get("wb_supply_id", ""),
+      "supply_id": supply.id,
     }
     if result.get("supply_barcode_file"):
       payload["supply_barcode_file"] = result["supply_barcode_file"]

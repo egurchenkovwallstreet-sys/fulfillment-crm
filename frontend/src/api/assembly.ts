@@ -728,8 +728,13 @@ export interface DeliverSupplyResult {
   success: boolean
   message: string
   wb_supply_id: string
+  supply_id?: number
+  shipping_point_id?: number
+  shipping_point_name?: string
+  shipping_date?: string
   supply_barcode_file?: string
   supply_barcode?: string
+  supply_barcode_error?: string
   cargo_stickers?: CargoStickerItem[]
 }
 

@@ -1911,7 +1911,10 @@ function WbAssemblySellerPage() {
   }
 
   async function printSupplyBarcodeAfterDelivery(
-    result: SendToDeliveryResult,
+    result: Pick<
+      SendToDeliveryResult,
+      'supply_barcode_file' | 'supply_id' | 'supply_barcode_error' | 'wb_supply_id'
+    >,
     printWin: Window | null,
   ): Promise<{ channel?: PrintChannel; error?: string }> {
     setPrintHolderMessage(printWin, 'Загрузка QR поставки…')
@@ -2214,7 +2217,11 @@ function WbAssemblySellerPage() {
     }
     if (suppliesToDeliver.size === 0) {
       closePrintHolder(printWin)
-      noticeFail('Доставка', 'Не найдена поставка WB для готовых заказов')
+      noticeFail(
+        'Доставка',
+        new Error('Не найдена поставка WB для готовых заказов'),
+        'Не найдена поставка WB для готовых заказов',
+      )
       setLoading(false)
       return
     }
